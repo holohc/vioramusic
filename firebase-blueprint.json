@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences, language selections, and settings for Viora+Music",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "primaryLanguage": { "type": "string", "maxLength": 50 },
+        "secondaryLanguages": { "type": "string", "maxLength": 200 },
+        "favoriteGenres": { "type": "string", "maxLength": 300 },
+        "favoriteArtists": { "type": "string", "maxLength": 300 },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "discoveryBalance": { "type": "string", "maxLength": 20 },
+        "backgroundPlayback": { "type": "boolean" },
+        "autoplay": { "type": "boolean" },
+        "audioQuality": { "type": "string", "enum": ["auto", "high", "normal"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email"]
+    },
+    "FavoriteTrack": {
+      "title": "FavoriteTrack",
+      "description": "A track favorited by the user",
+      "type": "object",
+      "properties": {
+        "trackKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "artist": { "type": "string", "maxLength": 200 },
+        "album": { "type": "string", "maxLength": 200 },
+        "coverUrl": { "type": "string", "maxLength": 1024 },
+        "provider": { "type": "string", "maxLength": 50 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "audioUrl": { "type": "string", "maxLength": 1024 },
+        "duration": { "type": "number" },
+        "language": { "type": "string", "maxLength": 50 },
+        "genre": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackKey", "title", "artist", "provider", "providerId"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "User created or Viora curated playlist",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "isVioraCurated": { "type": "boolean" },
+        "moodTag": { "type": "string", "maxLength": 50 },
+        "tracks": { "type": "string", "maxLength": 50000 },
+        "trackCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name"]
+    },
+    "PlayEvent": {
+      "title": "PlayEvent",
+      "description": "Real listening event logged when user plays a track",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trackKey": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "artist": { "type": "string", "maxLength": 200 },
+        "coverUrl": { "type": "string", "maxLength": 1024 },
+        "provider": { "type": "string", "maxLength": 50 },
+        "providerId": { "type": "string", "maxLength": 128 },
+        "playbackDuration": { "type": "number" },
+        "completed": { "type": "boolean" },
+        "playedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "trackKey", "title", "artist", "provider", "providerId"]
+    },
+    "RecentSearch": {
+      "title": "RecentSearch",
+      "description": "Search history query entered by the user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "query": { "type": "string", "maxLength": 256 },
+        "category": { "type": "string", "maxLength": 50 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "query"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "User profile and playback preferences"
+    },
+    "/users/{uid}/favorites/{trackKey}": {
+      "schema": "FavoriteTrack",
+      "description": "User favorite tracks"
+    },
+    "/users/{uid}/playlists/{playlistId}": {
+      "schema": "Playlist",
+      "description": "User playlists and Viora-generated mixes"
+    },
+    "/users/{uid}/playEvents/{eventId}": {
+      "schema": "PlayEvent",
+      "description": "Genuine playback events for history and smart recommendations"
+    },
+    "/users/{uid}/recentSearches/{searchId}": {
+      "schema": "RecentSearch",
+      "description": "User search query history"
+    }
+  }
+}

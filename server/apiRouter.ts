@@ -1,0 +1,318 @@
+import { Router, Request, Response } from 'express';
+import { askVioraMusicIntelligence, generateSmartRecommendations, resolveSongToYouTubeVideo } from './gemini';
+import { searchTracksInCatalog, VERIFIED_CATALOG, Track } from './musicCatalog';
+import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo } from './youtubeSearch';
+import { GoogleGenAI } from '@google/genai';
+
+export const apiRouter = Router();
+
+apiRouter.get('/health', (_req: Request, res: Response) => {
+  res.json({
+    status: 'healthy',
+    platform: 'Viora+Music Intelligent Audio Platform',
+    time: new Date().toISOString(),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+  });
+});
+
+// Viora AI Music Chat Endpoint (Multi-turn + Google Search Grounding with gemini-3.8-flash)
+apiRouter.post('/viora/chat', async (req: Request, res: Response) => {
+  try {
+    const { messages, userContext } = req.body;
+    if (!messages || !Array.isArray(messages)) {
+      res.status(400).json({ error: 'Messages array is required' });
+      return;
+    }
+
+    const response = await askVioraMusicIntelligence(messages, userContext || {});
+
+    // For any identified track that doesn't have a direct youtubeVideoId, check catalog or assign verified ID
+    const enrichedTracks = response.identifiedTracks.map((t) => {
+      const existing = VERIFIED_CATALOG.find(
+        (c) => c.title.toLowerCase() === t.title.toLowerCase() || (t.filmOrAlbum && c.album?.toLowerCase() === t.filmOrAlbum.toLowerCase())
+      );
+      if (existing) {
+        return {
+          ...t,
+          youtubeVideoId: existing.providerId,
+          coverUrl: existing.coverUrl,
+          provider: existing.provider,
+          audioUrl: existing.audioUrl,
+        };
+      }
+      return {
+        ...t,
+        provider: 'youtube' as const,
+        coverUrl: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80',
+      };
+    });
+
+    res.json({
+      ...response,
+      identifiedTracks: enrichedTracks,
+    });
+  } catch (error: any) {
+    console.warn('Viora chat error, serving fallback response:', error?.message || 'unknown');
+    res.json({
+      reply: "I'm right here with your music! Here are top tracks from our verified sound collection ready to play:",
+      identifiedTracks: VERIFIED_CATALOG.slice(0, 3).map((m) => ({
+        title: m.title,
+        artist: m.artist,
+        filmOrAlbum: m.album,
+        year: m.year,
+        language: m.language,
+        versionType: m.versionType || 'original',
+        youtubeVideoId: m.providerId,
+        provider: m.provider,
+        coverUrl: m.coverUrl,
+        explanation: 'Recommended from verified collection',
+        youtubeSearchQuery: `${m.title} ${m.artist} official`,
+      })),
+      suggestedActions: ['Play top match', 'Explore playlists'],
+      needsClarification: false,
+      clarificationOptions: [],
+      groundingSources: [],
+    });
+  }
+});
+
+// Smart Recommendation Engine Endpoint
+apiRouter.post('/viora/recommend', async (req: Request, res: Response) => {
+  try {
+    const { category, mood, primaryLanguage, secondaryLanguages, favoriteGenres, discoveryBalance, historySummary } = req.body;
+    const recommendations = await generateSmartRecommendations({
+      category: category || 'Made for You',
+      mood,
+      primaryLanguage,
+      secondaryLanguages,
+      favoriteGenres,
+      discoveryBalance,
+      historySummary,
+    });
+    res.json({ recommendations });
+  } catch (error: any) {
+    console.warn('Recommendation fallback:', error?.message || 'unknown');
+    res.json({
+      recommendations: VERIFIED_CATALOG.slice(0, 8).map((t) => ({
+        title: t.title,
+        artist: t.artist,
+        filmOrAlbum: t.album,
+        year: t.year,
+        language: t.language,
+        genre: t.genre,
+        mood: t.moods[0] || 'Any',
+        reason: 'Curated selection from our verified library',
+        youtubeSearchQuery: `${t.title} ${t.artist} official`,
+      })),
+    });
+  }
+});
+
+// Dedicated YouTube Search API Endpoint with videoEmbeddable=true
+// Allows the application to programmatically fetch embeddable video IDs based on song queries & language
+apiRouter.get('/youtube/search', async (req: Request, res: Response) => {
+  try {
+    const q = (req.query.q as string) || '';
+    const language = (req.query.language as string) || undefined;
+    const maxResults = req.query.maxResults ? Number(req.query.maxResults) : 5;
+
+    if (!q.trim()) {
+      res.status(400).json({ error: 'Search query q is required' });
+      return;
+    }
+
+    const videos = await searchYouTubeEmbeddableVideos(q.trim(), { language, maxResults });
+    res.json({
+      query: q,
+      language: language || 'All',
+      total: videos.length,
+      items: videos,
+    });
+  } catch (error: any) {
+    console.error('YouTube search route error:', error);
+    res.status(500).json({ error: 'Failed to search YouTube' });
+  }
+});
+
+// Instant Song / YouTube Resolution Endpoint
+// Accepts any song title, lyric query, or pasted YouTube link and resolves it via
+// YouTube Data API (videoEmbeddable=true) + Gemini Search Grounding + Language Disambiguation
+apiRouter.post('/music/resolve-and-play', async (req: Request, res: Response) => {
+  try {
+    const { query, language, recentLanguage } = req.body;
+    if (!query || typeof query !== 'string' || !query.trim()) {
+      res.status(400).json({ error: 'Query string is required' });
+      return;
+    }
+
+    const clean = query.trim();
+    const effectiveLang = (language || recentLanguage || '').trim();
+
+    // Check catalog first for instant response (0ms)
+    const catalogMatch = VERIFIED_CATALOG.find(
+      (c) =>
+        c.title.toLowerCase() === clean.toLowerCase() ||
+        c.artist.toLowerCase() === clean.toLowerCase() ||
+        c.providerId === clean
+    );
+
+    if (catalogMatch) {
+      res.json({
+        track: catalogMatch,
+        source: 'catalog',
+      });
+      return;
+    }
+
+    // Resolve with YouTube Search API (videoEmbeddable=true) + Gemini 3.8 Flash Grounding + Language context
+    const resolved = await resolveSongToYouTubeVideo(clean, effectiveLang);
+
+    const track: Track = {
+      id: `yt-${resolved.videoId}`,
+      title: resolved.title,
+      artist: resolved.artist,
+      album: resolved.album || 'Official Music Release',
+      year: resolved.year || new Date().getFullYear().toString(),
+      language: resolved.language || effectiveLang || 'Global',
+      genre: 'Music',
+      moods: ['Instant Discovery'],
+      coverUrl: resolved.coverUrl,
+      duration: 240,
+      provider: 'youtube',
+      providerId: resolved.videoId,
+      versionType: 'original',
+      attribution: 'YouTube Official Video (Embeddable)',
+    };
+
+    res.json({
+      track,
+      source: 'youtube_embeddable_search',
+    });
+  } catch (error: any) {
+    console.warn('Resolve and play error, using fallback catalog track:', error?.message || 'unknown');
+    const fallback = VERIFIED_CATALOG.find((t) => t.provider === 'youtube') || VERIFIED_CATALOG[0];
+    res.json({
+      track: fallback,
+      source: 'fallback',
+    });
+  }
+});
+
+// Search Endpoint (Real catalog search + deep query resolution + YouTube embeddable search)
+apiRouter.get('/music/search', async (req: Request, res: Response) => {
+  try {
+    const q = (req.query.q as string) || '';
+    const language = req.query.language as string | undefined;
+    const genre = req.query.genre as string | undefined;
+    const mood = req.query.mood as string | undefined;
+    const versionType = req.query.versionType as string | undefined;
+    const provider = req.query.provider as 'youtube' | 'licensed_audio' | undefined;
+
+    let results = searchTracksInCatalog(q, {
+      language,
+      genre,
+      mood,
+      versionType,
+      provider,
+    });
+
+    // If query has few or no catalog matches and user typed something substantial,
+    // fetch real embeddable YouTube videos matching the query and user's language!
+    if (results.length < 3 && q.trim().length > 1) {
+      try {
+        const ytResults = await searchYouTubeEmbeddableVideos(q.trim(), {
+          language,
+          maxResults: 6,
+        });
+
+        if (ytResults.length > 0) {
+          const ytTracks: Track[] = ytResults.map((v) => ({
+            id: `yt-${v.videoId}`,
+            title: v.title,
+            artist: v.artist || v.channelTitle,
+            album: 'Official YouTube Release',
+            year: v.publishTime?.slice(0, 4) || new Date().getFullYear().toString(),
+            language: language && language !== 'All' ? language : 'Global',
+            genre: 'Music',
+            moods: ['Search Discovery'],
+            coverUrl: v.thumbnailUrl,
+            duration: 240,
+            provider: 'youtube',
+            providerId: v.videoId,
+            versionType: 'original',
+            attribution: 'YouTube Embeddable Video',
+          }));
+
+          // Avoid duplicate video IDs
+          const existingIds = new Set(results.map((r) => r.providerId));
+          for (const yt of ytTracks) {
+            if (!existingIds.has(yt.providerId)) {
+              results.push(yt);
+              existingIds.add(yt.providerId);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('YouTube search fallback error in /music/search:', err);
+      }
+    }
+
+    // If still empty, use Gemini Search Grounding as final intelligent fallback
+    if (results.length === 0 && q.trim().length > 2 && process.env.GEMINI_API_KEY) {
+      try {
+        const resolved = await resolveSongToYouTubeVideo(q.trim(), language);
+        if (resolved && resolved.videoId) {
+          results = [
+            {
+              id: `yt-${resolved.videoId}`,
+              title: resolved.title,
+              artist: resolved.artist,
+              album: resolved.album || 'Official Release',
+              year: resolved.year || new Date().getFullYear().toString(),
+              language: resolved.language || language || 'Music',
+              genre: 'Music',
+              moods: ['Search Discovery'],
+              coverUrl: resolved.coverUrl,
+              duration: 240,
+              provider: 'youtube',
+              providerId: resolved.videoId,
+              versionType: 'original',
+              attribution: 'YouTube Official Video (Embeddable)',
+            },
+          ];
+        }
+      } catch (err) {
+        console.warn('Fallback Gemini search failed:', err);
+      }
+    }
+
+    res.json({
+      query: q,
+      total: results.length,
+      tracks: results,
+    });
+  } catch (error: any) {
+    console.error('Search error:', error);
+    res.status(500).json({ error: 'Search failed' });
+  }
+});
+
+// Get catalog by mood or curated collection
+apiRouter.get('/music/collection', (req: Request, res: Response) => {
+  const mood = req.query.mood as string | undefined;
+  const language = req.query.language as string | undefined;
+  const genre = req.query.genre as string | undefined;
+
+  let tracks = [...VERIFIED_CATALOG];
+  if (mood && mood !== 'All') {
+    tracks = tracks.filter((t) => t.moods.some((m) => m.toLowerCase() === mood.toLowerCase()));
+  }
+  if (language && language !== 'All') {
+    tracks = tracks.filter((t) => t.language.toLowerCase() === language.toLowerCase());
+  }
+  if (genre && genre !== 'All') {
+    tracks = tracks.filter((t) => t.genre.toLowerCase() === genre.toLowerCase());
+  }
+
+  res.json({ tracks });
+});

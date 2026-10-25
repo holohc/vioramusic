@@ -1,0 +1,163 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health check endpoint for validating client connection
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // Hardened Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Schema Validation Blueprint: UserProfile
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'primaryLanguage', 'secondaryLanguages', 'favoriteGenres', 'favoriteArtists', 'theme', 'discoveryBalance', 'backgroundPlayback', 'autoplay', 'audioQuality', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() <= 256
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && (!('primaryLanguage' in data) || (data.primaryLanguage is string && data.primaryLanguage.size() <= 50))
+        && (!('secondaryLanguages' in data) || (data.secondaryLanguages is string && data.secondaryLanguages.size() <= 200))
+        && (!('favoriteGenres' in data) || (data.favoriteGenres is string && data.favoriteGenres.size() <= 300))
+        && (!('favoriteArtists' in data) || (data.favoriteArtists is string && data.favoriteArtists.size() <= 300))
+        && (!('theme' in data) || (data.theme in ['dark', 'light']))
+        && (!('discoveryBalance' in data) || (data.discoveryBalance is string && data.discoveryBalance.size() <= 20))
+        && (!('backgroundPlayback' in data) || data.backgroundPlayback is bool)
+        && (!('autoplay' in data) || data.autoplay is bool)
+        && (!('audioQuality' in data) || (data.audioQuality in ['auto', 'high', 'normal']))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Schema Validation Blueprint: FavoriteTrack
+    function isValidFavoriteTrack(data, trackKey) {
+      return data.keys().hasAll(['trackKey', 'title', 'artist', 'provider', 'providerId'])
+        && data.keys().hasOnly(['trackKey', 'title', 'artist', 'album', 'coverUrl', 'provider', 'providerId', 'audioUrl', 'duration', 'language', 'genre', 'createdAt'])
+        && data.trackKey == trackKey
+        && data.title is string && data.title.size() <= 200
+        && data.artist is string && data.artist.size() <= 200
+        && (!('album' in data) || (data.album is string && data.album.size() <= 200))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 1024))
+        && data.provider is string && data.provider.size() <= 50
+        && data.providerId is string && data.providerId.size() <= 128
+        && (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 1024))
+        && (!('duration' in data) || (data.duration is number && data.duration >= 0))
+        && (!('language' in data) || (data.language is string && data.language.size() <= 50))
+        && (!('genre' in data) || (data.genre is string && data.genre.size() <= 50))
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    // Schema Validation Blueprint: Playlist
+    function isValidPlaylist(data, playlistId) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'isVioraCurated', 'moodTag', 'tracks', 'trackCount', 'createdAt', 'updatedAt'])
+        && data.id == playlistId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('isVioraCurated' in data) || data.isVioraCurated is bool)
+        && (!('moodTag' in data) || (data.moodTag is string && data.moodTag.size() <= 50))
+        && (!('tracks' in data) || (data.tracks is string && data.tracks.size() <= 50000))
+        && (!('trackCount' in data) || (data.trackCount is number && data.trackCount >= 0))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Schema Validation Blueprint: PlayEvent
+    function isValidPlayEvent(data, eventId) {
+      return data.keys().hasAll(['id', 'trackKey', 'title', 'artist', 'provider', 'providerId'])
+        && data.keys().hasOnly(['id', 'trackKey', 'title', 'artist', 'coverUrl', 'provider', 'providerId', 'playbackDuration', 'completed', 'playedAt'])
+        && data.id == eventId
+        && data.trackKey is string && data.trackKey.size() <= 128
+        && data.title is string && data.title.size() <= 200
+        && data.artist is string && data.artist.size() <= 200
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 1024))
+        && data.provider is string && data.provider.size() <= 50
+        && data.providerId is string && data.providerId.size() <= 128
+        && (!('playbackDuration' in data) || (data.playbackDuration is number && data.playbackDuration >= 0))
+        && (!('completed' in data) || data.completed is bool)
+        && (!('playedAt' in data) || data.playedAt is timestamp);
+    }
+
+    // Schema Validation Blueprint: RecentSearch
+    function isValidRecentSearch(data, searchId) {
+      return data.keys().hasAll(['id', 'query'])
+        && data.keys().hasOnly(['id', 'query', 'category', 'timestamp'])
+        && data.id == searchId
+        && data.query is string && data.query.size() > 0 && data.query.size() <= 256
+        && (!('category' in data) || (data.category is string && data.category.size() <= 50))
+        && (!('timestamp' in data) || data.timestamp is timestamp);
+    }
+
+    // Match Rules for Users and Subcollections
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidId(uid) && isValidUserProfile(incoming(), uid);
+      allow update: if isOwner(uid) && isValidId(uid) && isValidUserProfile(incoming(), uid)
+                    && incoming().uid == existing().uid;
+      allow delete: if isOwner(uid);
+
+      // Subcollection: Favorites
+      match /favorites/{trackKey} {
+        allow get: if isOwner(uid);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(trackKey) && isValidFavoriteTrack(incoming(), trackKey);
+        allow update: if isOwner(uid) && isValidId(trackKey) && isValidFavoriteTrack(incoming(), trackKey)
+                      && incoming().trackKey == existing().trackKey;
+        allow delete: if isOwner(uid);
+      }
+
+      // Subcollection: Playlists
+      match /playlists/{playlistId} {
+        allow get: if isOwner(uid);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(playlistId) && isValidPlaylist(incoming(), playlistId);
+        allow update: if isOwner(uid) && isValidId(playlistId) && isValidPlaylist(incoming(), playlistId)
+                      && incoming().id == existing().id;
+        allow delete: if isOwner(uid);
+      }
+
+      // Subcollection: PlayEvents (Listening History)
+      match /playEvents/{eventId} {
+        allow get: if isOwner(uid);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(eventId) && isValidPlayEvent(incoming(), eventId);
+        allow update: if isOwner(uid) && isValidId(eventId) && isValidPlayEvent(incoming(), eventId)
+                      && incoming().id == existing().id;
+        allow delete: if isOwner(uid);
+      }
+
+      // Subcollection: RecentSearches
+      match /recentSearches/{searchId} {
+        allow get: if isOwner(uid);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(searchId) && isValidRecentSearch(incoming(), searchId);
+        allow update: if isOwner(uid) && isValidId(searchId) && isValidRecentSearch(incoming(), searchId)
+                      && incoming().id == existing().id;
+        allow delete: if isOwner(uid);
+      }
+    }
+  }
+}

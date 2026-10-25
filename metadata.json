@@ -1,0 +1,6 @@
+{
+  "name": "Viora+Music",
+  "description": "The Intelligent Personal Music Discovery and Listening Platform. Find your sound. Let Viora understand.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
