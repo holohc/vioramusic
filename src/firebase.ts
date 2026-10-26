@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type AuthError } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -69,13 +69,33 @@ export async function testConnection() {
   }
 }
 
+let googleSignInRequest: Promise<Awaited<ReturnType<typeof signInWithPopup>>> | null = null;
+
 export async function loginWithGoogle() {
+  // Firebase allows only one popup operation at a time. Reuse the active request
+  // so rapid clicks cannot cancel the first popup and trigger an assertion error.
+  if (googleSignInRequest) return (await googleSignInRequest).user;
+
+  googleSignInRequest = signInWithPopup(auth, googleProvider);
+
   try {
-    const result = await signInWithPopup(auth, googleProvider);
-    return result.user;
+    return (await googleSignInRequest).user;
   } catch (error) {
-    console.error('Google Sign-in error:', error);
+    const authError = error as Partial<AuthError>;
+
+    if (authError.code === 'auth/cancelled-popup-request') {
+      return null;
+    }
+
+    if (authError.code === 'auth/unauthorized-domain') {
+      throw new Error(
+        `Google sign-in is not enabled for this preview domain (${window.location.hostname}). Add it to Firebase Console > Authentication > Settings > Authorized domains.`
+      );
+    }
+
     throw error;
+  } finally {
+    googleSignInRequest = null;
   }
 }
 
