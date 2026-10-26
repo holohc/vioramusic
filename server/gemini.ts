@@ -12,6 +12,7 @@ dotenv.config();
 // compatibility fallback because the Vercel project stores the provided key there.
 const configuredGeminiKey =
   process.env.GEMINI_API_KEY?.trim() ||
+  process.env.GCP_API_KEY?.trim() ||
   process.env.CURL_AUTH_HEADER?.replace(/^Bearer\s+/i, '').trim();
 
 export const isGeminiConfigured = Boolean(configuredGeminiKey);
