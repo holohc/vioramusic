@@ -5,9 +5,16 @@ import { findTopEmbeddableYouTubeVideo } from './youtubeSearch';
 
 dotenv.config();
 
+// Keep Gemini credentials server-only. CURL_AUTH_HEADER is supported as a
+// compatibility fallback because the Vercel project stores the provided key there.
+const configuredGeminiKey =
+  process.env.GEMINI_API_KEY || process.env.CURL_AUTH_HEADER?.replace(/^Bearer\s+/i, '').trim();
+
+export const isGeminiConfigured = Boolean(configuredGeminiKey);
+
 // Initialize shared Gemini instance strictly with User-Agent header as required by skill guidelines
 export const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: configuredGeminiKey,
   httpOptions: {
     headers: {
       'User-Agent': 'aistudio-build',
@@ -77,7 +84,7 @@ export async function askVioraMusicIntelligence(
   const lastUserMessage = messages[messages.length - 1]?.content || '';
 
   // Circuit breaker: If quota is currently exhausted or no key, bypass network calls immediately
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return generateFallbackVioraChatResponse(lastUserMessage, userContext);
   }
 
@@ -285,7 +292,7 @@ export async function generateSmartRecommendations(input: {
     }));
   };
 
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return getCatalogFallback();
   }
 
@@ -705,7 +712,7 @@ export async function resolveSongToYouTubeVideo(
   }
 
   // If quota is limited or no API key, use offline map or default verified track immediately
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     if (offlineMatch) {
       const res = {
         videoId: offlineMatch.videoId,
@@ -913,7 +920,7 @@ export async function recommendNextSongBasedOnTaste(input: {
     };
   };
 
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return getCatalogFallback();
   }
 
@@ -1046,7 +1053,7 @@ export async function getVioraPersonalizedRecommendations(
     }));
   };
 
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return buildCatalogRecommendations();
   }
 

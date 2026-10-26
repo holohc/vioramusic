@@ -82,7 +82,10 @@ export async function searchYouTubeEmbeddableVideos(
     return cached.data;
   }
 
-  const apiKey = process.env.YOUTUBE_API_KEY || process.env.GEMINI_API_KEY;
+  const apiKey =
+    process.env.YOUTUBE_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.CURL_AUTH_HEADER?.replace(/^Bearer\s+/i, '').trim();
   if (!apiKey) {
     return [];
   }
