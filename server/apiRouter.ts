@@ -17,6 +17,7 @@ export const apiRouter = Router();
 apiRouter.post('/viora/recommendations', async (req: Request, res: Response) => {
   try {
     const { favoriteTracks, recentHistory, mostReplayedTracks, userLanguages, currentMood } = req.body;
+    res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
     const recommendations = await getVioraPersonalizedRecommendations({
       favoriteTracks,
       recentHistory,
@@ -342,6 +343,7 @@ apiRouter.get('/music/search', async (req: Request, res: Response) => {
     }
 
     res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
+    res.set('Vary', 'Accept-Encoding');
     res.json({
       query: q,
       total: results.length,
