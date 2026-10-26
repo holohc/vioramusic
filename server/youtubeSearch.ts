@@ -83,13 +83,10 @@ export async function searchYouTubeEmbeddableVideos(
     return cached.data;
   }
 
-  const apiKey =
-    process.env.YOUTUBE_API_KEY ||
-    process.env.GEMINI_API_KEY ||
-    process.env.CURL_AUTH_HEADER?.replace(/^Bearer\s+/i, '').trim();
-  if (!apiKey) {
-    return [];
-  }
+  // Gemini keys cannot authenticate the YouTube Data API. Keep this lookup
+  // optional so a missing YouTube key never adds a 10-second delay to search.
+  const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+  if (!apiKey) return [];
 
   // Enhance query with language context if not already present in search term
   let enhancedQuery = cleanQuery;

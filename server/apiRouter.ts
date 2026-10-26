@@ -311,8 +311,9 @@ apiRouter.get('/music/search', async (req: Request, res: Response) => {
       }
     }
 
-    // If still empty, use Gemini Search Grounding as final intelligent fallback
-    if (results.length === 0 && q.trim().length > 2 && isGeminiConfigured) {
+    // Complete sparse searches with Gemini grounding. This also keeps search
+    // working when the optional YouTube Data API key is not configured.
+    if (results.length < 3 && q.trim().length > 2 && isGeminiConfigured) {
       try {
         const resolved = await resolveSongToYouTubeVideo(q.trim(), language);
         if (resolved && resolved.videoId) {
@@ -340,6 +341,7 @@ apiRouter.get('/music/search', async (req: Request, res: Response) => {
       }
     }
 
+    res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
     res.json({
       query: q,
       total: results.length,
