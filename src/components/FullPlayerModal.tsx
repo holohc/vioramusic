@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
+import { AudioSeekBar } from './AudioSeekBar';
+import { VisualEqualizer } from './VisualEqualizer';
 import {
   X,
   Play,
@@ -19,6 +21,7 @@ import {
   Youtube,
   ExternalLink,
   Info,
+  Tv,
 } from 'lucide-react';
 
 export const FullPlayerModal: React.FC = () => {
@@ -44,6 +47,8 @@ export const FullPlayerModal: React.FC = () => {
     playNext,
     playPrevious,
     removeFromQueue,
+    videoContainerState,
+    setVideoContainerState,
     setIsExpanded,
     startSleepTimer,
     cancelSleepTimer,
@@ -201,7 +206,7 @@ export const FullPlayerModal: React.FC = () => {
               </div>
 
               {/* Quick Actions */}
-              <div className="flex items-center space-x-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   onClick={() => toggleFavorite(currentTrack)}
                   className={`flex items-center space-x-2 px-4 py-2 rounded-xl border transition-colors ${
@@ -213,6 +218,30 @@ export const FullPlayerModal: React.FC = () => {
                   <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
                   <span className="text-xs font-medium">{isFav ? 'Favorited' : 'Like'}</span>
                 </button>
+
+                {/* Equalizer */}
+                <VisualEqualizer currentTrack={currentTrack} isPlaying={isPlaying} />
+
+                {/* Video Toggle */}
+                {currentTrack.provider === 'youtube' && (
+                  <button
+                    onClick={() => {
+                      if (videoContainerState === 'closed') {
+                        setVideoContainerState('theater');
+                      } else {
+                        setVideoContainerState('closed');
+                      }
+                    }}
+                    className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs transition-colors border ${
+                      videoContainerState !== 'closed'
+                        ? 'bg-red-950/60 text-red-300 border-red-500/30'
+                        : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <Tv className="w-3.5 h-3.5" />
+                    <span>{videoContainerState !== 'closed' ? 'Hide Video' : 'Watch Video'}</span>
+                  </button>
+                )}
 
                 {currentTrack.provider === 'youtube' && (
                   <a
@@ -286,21 +315,12 @@ export const FullPlayerModal: React.FC = () => {
       {/* Bottom Controls Section */}
       <div className="w-full max-w-2xl mx-auto space-y-4">
         {/* Progress Bar & Timestamps */}
-        <div className="space-y-1.5">
-          <input
-            type="range"
-            min={0}
-            max={duration || 100}
-            step={0.5}
-            value={currentTime}
-            onChange={handleSeek}
-            className="w-full h-1.5 rounded-lg appearance-none bg-zinc-800 accent-violet-500 cursor-pointer"
-          />
-          <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
-            <span>{formatTime(currentTime)}</span>
-            <span>{formatTime(duration)}</span>
-          </div>
-        </div>
+        <AudioSeekBar
+          currentTime={currentTime}
+          duration={duration}
+          onSeek={seekTo}
+          showTimeLabels={true}
+        />
 
         {/* Main Buttons */}
         <div className="flex items-center justify-between">

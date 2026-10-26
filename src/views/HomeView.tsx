@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { ViewType, Track } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -10,14 +10,12 @@ import {
   Sparkles,
   Play,
   Radio,
-  Compass,
   ArrowRight,
   Clock,
   Heart,
   Headphones,
   Flame,
-  Moon,
-  Zap,
+  RotateCw,
 } from 'lucide-react';
 
 interface HomeViewProps {
@@ -33,7 +31,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const { user, userProfile } = useAuth();
   const { playTrack } = usePlayer();
-  const { favorites, recentlyPlayedTracks, mostPlayedTracks } = useLibrary();
+  const { favorites, recentlyPlayedTracks, mostPlayedTracks, mostPlayedLanguages } = useLibrary();
+
+  const [recommendedTracks, setRecommendedTracks] = useState<Array<Track & { recommendationReason?: string }>>([]);
+  const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
 
   // Time-aware greeting
   const greeting = useMemo(() => {
@@ -43,19 +44,135 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return 'Good evening';
   }, []);
 
-  // Filter catalog by user preferred language or default
+  // Filter and prioritize catalog by user's most highly played language first
+  const activePrimaryLanguage = useMemo(() => {
+    if (userProfile?.primaryLanguage) return userProfile.primaryLanguage;
+    if (mostPlayedLanguages.length > 0) return mostPlayedLanguages[0].language;
+    return 'Tamil';
+  }, [userProfile, mostPlayedLanguages]);
+
+  // Convert FavoriteTrack[] to Track[] for display & playback
+  const favoriteTracksAsTracks = useMemo<Track[]>(() => {
+    return favorites.map((fav) => ({
+      id: fav.trackKey || `fav-${fav.providerId}`,
+      title: fav.title,
+      artist: fav.artist,
+      album: fav.album,
+      coverUrl: fav.coverUrl || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80',
+      duration: fav.duration || 240,
+      language: fav.language || 'Music',
+      genre: fav.genre || 'Melody',
+      moods: ['Favorite'],
+      provider: fav.provider === 'licensed_audio' ? 'licensed_audio' : 'youtube',
+      providerId: fav.providerId,
+      audioUrl: fav.audioUrl,
+    }));
+  }, [favorites]);
+
+  // Convert mostPlayedTracks to Track items
+  const mostPlayedTracksAsTracks = useMemo<Array<{ track: Track; count: number }>>(() => {
+    return mostPlayedTracks.map((m) => ({
+      track: {
+        id: m.trackKey,
+        title: m.title,
+        artist: m.artist,
+        coverUrl: m.coverUrl || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=500&auto=format&fit=crop&q=80',
+        duration: 240,
+        language: 'Music',
+        genre: 'Melody',
+        moods: ['Heavy Rotation'],
+        provider: 'youtube',
+        providerId: m.trackKey.replace(/^yt-/, ''),
+      },
+      count: m.count,
+    }));
+  }, [mostPlayedTracks]);
+
   const preferredTracks = useMemo(() => {
-    const lang = userProfile?.primaryLanguage || 'Tamil';
-    const matches = VERIFIED_CATALOG.filter(
-      (t) => t.language.toLowerCase() === lang.toLowerCase()
+    const primaryMatches = VERIFIED_CATALOG.filter(
+      (t) => t.language.toLowerCase() === activePrimaryLanguage.toLowerCase()
     );
-    return matches.length > 0 ? matches : VERIFIED_CATALOG.slice(0, 6);
-  }, [userProfile]);
+    const secondaryLang = mostPlayedLanguages[1]?.language;
+    const secondaryMatches = secondaryLang
+      ? VERIFIED_CATALOG.filter((t) => t.language.toLowerCase() === secondaryLang.toLowerCase())
+      : [];
+    const combined = [...primaryMatches, ...secondaryMatches];
+    return combined.length > 0 ? combined : VERIFIED_CATALOG.slice(0, 8);
+  }, [activePrimaryLanguage, mostPlayedLanguages]);
 
   // Licensed background audio tracks (Mode B)
   const licensedTracks = useMemo(() => {
     return VERIFIED_CATALOG.filter((t) => t.provider === 'licensed_audio');
   }, []);
+
+  // Fetch dynamic Viora AI recommendations based on user favorites and history
+  const fetchPersonalizedRecommendations = useCallback(async () => {
+    setIsLoadingRecommendations(true);
+    try {
+      const savedLangs = localStorage.getItem('viora_user_languages');
+      let userLanguages = ['Tamil', 'English', 'Hindi', 'Telugu'];
+      if (savedLangs) {
+        try {
+          const parsed = JSON.parse(savedLangs);
+          if (Array.isArray(parsed) && parsed.length > 0) userLanguages = parsed;
+        } catch {
+          // ignore
+        }
+      }
+
+      const res = await fetch('/api/viora/recommendations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          favoriteTracks: favorites.slice(0, 8).map((f) => ({
+            title: f.title,
+            artist: f.artist,
+            language: f.language,
+            genre: f.genre,
+          })),
+          recentHistory: recentlyPlayedTracks.slice(0, 6).map((t) => ({
+            title: t.title,
+            artist: t.artist,
+          })),
+          mostReplayedTracks: mostPlayedTracks.slice(0, 5).map((m) => ({
+            title: m.title,
+            artist: m.artist,
+            playCount: m.count,
+          })),
+          userLanguages,
+          currentMood: 'Melodic & Acoustic Discovery',
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.recommendations) && data.recommendations.length > 0) {
+          setRecommendedTracks(data.recommendations);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('Personalized recommendations fetch error:', err);
+    } finally {
+      setIsLoadingRecommendations(false);
+    }
+
+    // Default curated fallback
+    const fallback = VERIFIED_CATALOG.slice(0, 6).map((t, idx) => ({
+      ...t,
+      recommendationReason:
+        idx % 3 === 0
+          ? `Matches your affinity for ${t.language} acoustic rhythms`
+          : idx % 2 === 0
+          ? `Trending favorite with soaring vocals in ${t.language}`
+          : `High replay score tailored for your musical ear`,
+    }));
+    setRecommendedTracks(fallback);
+  }, [favorites, recentlyPlayedTracks, mostPlayedTracks]);
+
+  useEffect(() => {
+    fetchPersonalizedRecommendations();
+  }, [fetchPersonalizedRecommendations]);
 
   const quickPrompts = [
     'Find an emotional Tamil melody from early 2000s sung by a female singer',
@@ -73,7 +190,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="relative z-10 max-w-2xl space-y-4">
           <div className="flex items-center space-x-2 text-violet-400 text-xs font-semibold uppercase tracking-wider">
             <Sparkles className="w-4 h-4" />
-            <span>Viora Intelligence • Powered by Gemini</span>
+            <span>Viora Intelligence • Acoustic Flow AI</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
@@ -85,7 +202,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
             "Find your sound. Let Viora understand." Discover music by era, lyric fragments, composer, singer gender,
-            or current mood with real-time grounded music intelligence.
+            or current mood with real-time intelligent music exploration.
           </p>
 
           {/* Quick Voice / Text Ask Viora Trigger */}
@@ -127,7 +244,123 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Continue Listening / Recently Played (Calculated from real listening events) */}
+      {/* RECOMMENDED FOR YOU (Viora AI Recommendation Engine) */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="flex items-center space-x-2">
+              <Sparkles className="w-4 h-4 text-violet-400" />
+              <h2 className="text-xl font-bold text-white tracking-tight">Recommended for You</h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-mono">
+                Curated by Viora AI
+              </span>
+            </div>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Analyzed from your listening history, repeat habits, and favorite song patterns.
+            </p>
+          </div>
+
+          <button
+            onClick={() => fetchPersonalizedRecommendations()}
+            disabled={isLoadingRecommendations}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-zinc-300 hover:text-white transition-all disabled:opacity-50"
+            title="Refresh recommendations"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isLoadingRecommendations ? 'animate-spin text-violet-400' : ''}`} />
+            <span>{isLoadingRecommendations ? 'Curating...' : 'Refresh'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+          {recommendedTracks.slice(0, 6).map((track) => (
+            <div key={track.id} className="flex flex-col">
+              <TrackCard track={track} playlistContext={recommendedTracks} />
+              {track.recommendationReason && (
+                <p className="text-[10px] text-violet-300/80 mt-1 line-clamp-1 italic px-0.5">
+                  ✦ {track.recommendationReason}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* USER'S FAVORITE SONGS (Prominently displayed on Dashboard) */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <Heart className="w-4 h-4 text-rose-500 fill-current" />
+            <h2 className="text-xl font-bold text-white tracking-tight">Your Favorite Songs</h2>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-950/60 text-rose-300 border border-rose-500/30 font-mono">
+              {favorites.length} {favorites.length === 1 ? 'Track' : 'Tracks'}
+            </span>
+          </div>
+
+          {favoriteTracksAsTracks.length > 0 && (
+            <div className="flex items-center space-x-3">
+              <button
+                onClick={() => playTrack(favoriteTracksAsTracks[0], favoriteTracksAsTracks)}
+                className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-semibold shadow-md active:scale-95 transition-all"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Play All</span>
+              </button>
+              <button
+                onClick={() => onNavigate('favorites')}
+                className="flex items-center space-x-1 text-xs text-zinc-400 hover:text-white transition-colors"
+              >
+                <span>View All</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {favoriteTracksAsTracks.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {favoriteTracksAsTracks.slice(0, 6).map((track) => (
+              <TrackCard key={track.id} track={track} playlistContext={favoriteTracksAsTracks} />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-6 text-center space-y-2">
+            <Heart className="w-8 h-8 text-zinc-600 mx-auto" />
+            <p className="text-sm font-semibold text-zinc-300">No favorite songs yet</p>
+            <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+              Tap the heart icon on any song while listening to pin your personal favorites to this dashboard.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* HEAVY ROTATION / MOST REPLAYED (Calculated from real user play events) */}
+      {mostPlayedTracksAsTracks.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Flame className="w-4 h-4 text-amber-400" />
+              <h2 className="text-xl font-bold text-white tracking-tight">Most Replayed</h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-950/60 text-amber-300 border border-amber-500/30 font-mono">
+                Heavy Rotation
+              </span>
+            </div>
+            <p className="hidden sm:block text-xs text-zinc-500">Your top-played anthems</p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {mostPlayedTracksAsTracks.slice(0, 6).map(({ track, count }) => (
+              <div key={track.id} className="relative group">
+                <TrackCard track={track} playlistContext={mostPlayedTracksAsTracks.map((m) => m.track)} />
+                <div className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-mono text-amber-300 border border-amber-500/30">
+                  {count} plays
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* CONTINUE LISTENING / RECENTLY PLAYED */}
       {recentlyPlayedTracks.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
@@ -179,11 +412,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-bold text-white tracking-tight">
-              {userProfile?.primaryLanguage ? `${userProfile.primaryLanguage} Essentials` : 'Recommended For You'}
+            <h2 className="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
+              <span>{activePrimaryLanguage} Essentials & Top Hits</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-mono">
+                Top Played Taste
+              </span>
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Handpicked melody masterworks tailored to your primary language preferences.
+              Handpicked melodies and hits tailored to your most-played music language.
             </p>
           </div>
           <button

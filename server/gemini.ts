@@ -875,3 +875,283 @@ Instructions:
   resolvedSongsCache.set(cacheKey, resolved);
   return resolved;
 }
+
+// Next Song Taste Analyzer powered by Gemini
+export async function recommendNextSongBasedOnTaste(input: {
+  currentTrack?: { title: string; artist: string; genre?: string; language?: string };
+  recentHistory?: Array<{ title: string; artist: string; genre?: string; language?: string }>;
+  topFavorites?: Array<{ title: string; artist: string; genre?: string; language?: string }>;
+  topReplayed?: Array<{ title: string; artist: string; playCount?: number }>;
+  userLanguages?: string[];
+  favoriteGenres?: string;
+  mood?: string;
+}): Promise<{
+  track: Track;
+  reason: string;
+}> {
+  const current = input.currentTrack;
+  const history = input.recentHistory || [];
+  const favorites = input.topFavorites || [];
+  const replayed = input.topReplayed || [];
+  const languages = input.userLanguages && input.userLanguages.length > 0 ? input.userLanguages : ['Tamil', 'English', 'Hindi', 'Telugu'];
+  const favoriteGenres = input.favoriteGenres || current?.genre || 'Melody, Pop, Acoustic';
+
+  const defaultLanguage = languages[0] || 'Tamil';
+
+  // Fast fallback catalog track helper
+  const getCatalogFallback = (): { track: Track; reason: string } => {
+    const pool = VERIFIED_CATALOG.filter((t) => {
+      if (current && t.title.toLowerCase() === current.title.toLowerCase()) return false;
+      if (languages.some((lang) => t.language.toLowerCase() === lang.toLowerCase())) return true;
+      return false;
+    });
+
+    const chosen = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : VERIFIED_CATALOG[0];
+    return {
+      track: chosen,
+      reason: `Seamless flow matching ${chosen.language} rhythms and ${favoriteGenres}`,
+    };
+  };
+
+  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+    return getCatalogFallback();
+  }
+
+  const prompt = `Task: You are Viora AI music intelligence. Analyze the user's current track, listening taste, mood, favorites, and most-replayed songs to pick the single NEXT ideal song to autoplay automatically.
+Current Track: "${current ? `${current.title} by ${current.artist}` : 'None'}" (Genre: ${current?.genre || 'Any'}, Language: ${current?.language || defaultLanguage})
+Current Mood: ${input.mood || 'Acoustic / Emotional'}
+User Favorites: ${favorites.map((f) => `${f.title} by ${f.artist}`).slice(0, 6).join(', ') || 'Varied'}
+Most Replayed Song: ${replayed.map((r) => `${r.title} by ${r.artist}`).slice(0, 3).join(', ') || 'Balanced'}
+Recent Listening History: ${history.map((h) => `${h.title} by ${h.artist} (${h.language || 'Music'})`).slice(0, 5).join(' -> ') || 'Fresh session'}
+User's Preferred Music Languages: ${languages.join(', ')}
+User's Favorite Genres: ${favoriteGenres}
+
+Rules:
+1. Pick a REAL, widely celebrated official song from one of the user's preferred languages (${languages.join(', ')}).
+2. The song MUST transition naturally in mood, tempo, and emotional vibe from the current track.
+3. Do NOT repeat the current track or recently played tracks.
+4. Output STRICT JSON only:
+{
+  "title": "Exact Song Title",
+  "artist": "Artist / Composer / Singer",
+  "album": "Album or Film Name",
+  "year": "2022",
+  "language": "Tamil",
+  "genre": "Melody",
+  "reason": "Why this song seamlessly flows next based on their listening taste"
+}`;
+
+  try {
+    const geminiCall = ai.models.generateContent({
+      model: 'gemini-3.8-flash',
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.6,
+      },
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Recommendation timeout')), 4000)
+    );
+
+    const response = await Promise.race([geminiCall, timeoutPromise]);
+
+    const parsed = JSON.parse(response.text?.trim() || '{}');
+    if (parsed.title && parsed.artist) {
+      // Fast catalog check before network resolution
+      const catalogHit = VERIFIED_CATALOG.find(
+        (c) => c.title.toLowerCase() === parsed.title.toLowerCase() || parsed.title.toLowerCase().includes(c.title.toLowerCase())
+      );
+      if (catalogHit) {
+        return {
+          track: catalogHit,
+          reason: parsed.reason || `Tailored transition matching your taste in ${catalogHit.language}`,
+        };
+      }
+
+      // Resolve to embeddable video
+      const resolved = await resolveSongToYouTubeVideo(
+        `${parsed.title} ${parsed.artist} official`,
+        parsed.language || defaultLanguage
+      );
+
+      const track: Track = {
+        id: `yt-${resolved.videoId}`,
+        title: parsed.title || resolved.title,
+        artist: parsed.artist || resolved.artist,
+        album: parsed.album || resolved.album || 'Official Music Release',
+        year: parsed.year || resolved.year || new Date().getFullYear().toString(),
+        language: parsed.language || resolved.language || defaultLanguage,
+        genre: parsed.genre || 'Melody',
+        moods: ['Autoplay Flow', 'Taste Discovery'],
+        coverUrl: resolved.coverUrl,
+        duration: 240,
+        provider: 'youtube',
+        providerId: resolved.videoId,
+        versionType: 'original',
+        attribution: 'YouTube Embeddable Autoplay',
+      };
+
+      return {
+        track,
+        reason: parsed.reason || `Tailored transition matching your taste in ${track.language}`,
+      };
+    }
+  } catch (err: any) {
+    if (isRateLimitOrQuotaError(err)) {
+      activateQuotaCooldown();
+    }
+    console.warn('Next song taste recommendation fast fallback:', err?.message || err);
+  }
+
+  return getCatalogFallback();
+}
+
+export interface PersonalizedRecommendationRequest {
+  favoriteTracks?: Array<{ title: string; artist: string; language?: string; genre?: string }>;
+  recentHistory?: Array<{ title: string; artist: string; language?: string }>;
+  mostReplayedTracks?: Array<{ title: string; artist: string; playCount?: number }>;
+  userLanguages?: string[];
+  currentMood?: string;
+}
+
+export async function getVioraPersonalizedRecommendations(
+  params: PersonalizedRecommendationRequest
+): Promise<Array<Track & { recommendationReason: string }>> {
+  const languages = params.userLanguages && params.userLanguages.length > 0
+    ? params.userLanguages
+    : ['Tamil', 'English', 'Hindi', 'Telugu'];
+
+  const favoritesList = (params.favoriteTracks || []).map((t) => `${t.title} by ${t.artist} (${t.language || 'Music'})`);
+  const recentList = (params.recentHistory || []).map((t) => `${t.title} by ${t.artist}`);
+  const replayedList = (params.mostReplayedTracks || []).map((t) => `${t.title} by ${t.artist}`);
+
+  // Catalog fallback generator prioritizing user languages and favorites
+  const buildCatalogRecommendations = (): Array<Track & { recommendationReason: string }> => {
+    const langTracks = VERIFIED_CATALOG.filter((t) =>
+      languages.some((l) => t.language.toLowerCase() === l.toLowerCase())
+    );
+    const pool = langTracks.length >= 6 ? langTracks : VERIFIED_CATALOG;
+    const shuffled = [...pool].sort(() => 0.5 - Math.random());
+    const selected = shuffled.slice(0, 8);
+
+    return selected.map((t, idx) => ({
+      ...t,
+      recommendationReason: idx % 3 === 0
+        ? `Based on your love for ${t.language} acoustic rhythms`
+        : idx % 2 === 0
+        ? `High frequency match for your ${t.genre} listening pattern`
+        : `Trending masterpiece in ${t.language}`,
+    }));
+  };
+
+  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+    return buildCatalogRecommendations();
+  }
+
+  const prompt = `Task: You are Viora AI Music Recommendation Engine. Analyze the user's music taste profile to suggest 6 diverse, high-quality real song recommendations.
+
+User Music Profile:
+- Favorite Tracks: ${favoritesList.slice(0, 8).join(', ') || 'No favorites saved yet'}
+- Recently Played: ${recentList.slice(0, 6).join(' -> ') || 'Fresh session'}
+- Most Replayed / Heavy Rotation: ${replayedList.slice(0, 5).join(', ') || 'Varied listening'}
+- Preferred User Languages (Prioritize these!): ${languages.join(', ')}
+- Current Listening Mood: ${params.currentMood || 'Melodic & Engaging'}
+
+Rules:
+1. Recommend 6 real, acclaimed songs primarily in the user's preferred languages (${languages.join(', ')}).
+2. Diversity: Include a mix of iconic melodies, modern hits, and emotionally rich tracks.
+3. For each song, provide a personalized 'recommendationReason' explaining specifically why Viora picked this based on their favorites and listening habits.
+4. Return STRICT JSON array format only:
+[
+  {
+    "title": "Exact Song Title",
+    "artist": "Artist or Composer",
+    "album": "Album or Film",
+    "year": "2023",
+    "language": "Tamil",
+    "genre": "Melody",
+    "recommendationReason": "Because you replay romantic melodies like Munbe Vaa"
+  }
+]`;
+
+  try {
+    const geminiCall = ai.models.generateContent({
+      model: 'gemini-3.8-flash',
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.65,
+      },
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Recommendation timeout')), 4500)
+    );
+
+    const response = await Promise.race([geminiCall, timeoutPromise]);
+    const parsed = JSON.parse(response.text?.trim() || '[]');
+
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const results: Array<Track & { recommendationReason: string }> = [];
+
+      for (const item of parsed.slice(0, 8)) {
+        if (!item.title || !item.artist) continue;
+
+        // Check if track is already in verified catalog
+        const catalogMatch = VERIFIED_CATALOG.find(
+          (c) => c.title.toLowerCase() === item.title.toLowerCase() ||
+                 item.title.toLowerCase().includes(c.title.toLowerCase())
+        );
+
+        if (catalogMatch) {
+          results.push({
+            ...catalogMatch,
+            recommendationReason: item.recommendationReason || `Tailored for your ${catalogMatch.language} taste`,
+          });
+        } else {
+          // Fast embeddable video resolution
+          const defaultLang = item.language || languages[0] || 'Tamil';
+          try {
+            const resolved = await resolveSongToYouTubeVideo(
+              `${item.title} ${item.artist} official`,
+              defaultLang
+            );
+
+            results.push({
+              id: `yt-${resolved.videoId}`,
+              title: item.title,
+              artist: item.artist,
+              album: item.album || resolved.album || 'Official Release',
+              year: item.year || resolved.year || '2023',
+              language: defaultLang,
+              genre: item.genre || 'Melody',
+              moods: ['Viora Recommended', 'Taste Discovery'],
+              coverUrl: resolved.coverUrl,
+              duration: 240,
+              provider: 'youtube',
+              providerId: resolved.videoId,
+              versionType: 'original',
+              attribution: 'Viora AI Discovery',
+              recommendationReason: item.recommendationReason || `Matches your music taste in ${defaultLang}`,
+            });
+          } catch {
+            // If individual resolution fails, skip to next item
+          }
+        }
+      }
+
+      if (results.length > 0) {
+        return results;
+      }
+    }
+  } catch (err: any) {
+    if (isRateLimitOrQuotaError(err)) {
+      activateQuotaCooldown();
+    }
+    console.warn('Personalized recommendations fast fallback:', err?.message || err);
+  }
+
+  return buildCatalogRecommendations();
+}

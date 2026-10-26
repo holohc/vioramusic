@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Track } from '../types';
 import { useLibrary } from './LibraryContext';
+import { updateMediaSession, showTrackNotification, requestNotificationPermission } from '../utils/mediaNotifications';
 
 declare global {
   interface Window {
     YT: any;
     onYouTubeIframeAPIReady: () => void;
+    __viora_yt_player?: any;
   }
 }
 
@@ -48,20 +50,21 @@ interface PlayerContextType {
   clearQueue: () => void;
   setIsExpanded: (expanded: boolean) => void;
   setShowYouTubeEmbed: (show: boolean) => void;
-  videoContainerState: 'minimized' | 'theater' | 'fullscreen' | 'closed';
-  setVideoContainerState: (state: 'minimized' | 'theater' | 'fullscreen' | 'closed') => void;
+  videoContainerState: 'closed' | 'minimized' | 'theater' | 'fullscreen';
+  setVideoContainerState: (state: 'closed' | 'minimized' | 'theater' | 'fullscreen') => void;
   isResolvingVideo: boolean;
   resolveAndPlay: (queryOrUrl: string, language?: string) => Promise<Track | null>;
   startSleepTimer: (minutes: number, fadeVolume?: boolean) => void;
   cancelSleepTimer: () => void;
   pauseSleepTimer: () => void;
   resumeSleepTimer: () => void;
+  isAutoplayLoading: boolean;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { recordPlayEvent } = useLibrary();
+  const { recordPlayEvent, playEvents, favorites, mostPlayedTracks, playlists } = useLibrary();
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -76,10 +79,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isBuffering, setIsBuffering] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [showYouTubeEmbed, setShowYouTubeEmbed] = useState(true);
-  const [videoContainerState, setVideoContainerState] = useState<'minimized' | 'theater' | 'fullscreen' | 'closed'>('minimized');
-  const [isResolvingVideo, setIsResolvingVideo] = useState(false);
 
-  // Sleep Timer state
+  // Video container default is strictly 'closed' (hidden offscreen, continuous background audio)
+  const [videoContainerState, setVideoContainerState] = useState<'closed' | 'minimized' | 'theater' | 'fullscreen'>('closed');
+  const [isResolvingVideo, setIsResolvingVideo] = useState(false);
+  const [isAutoplayLoading, setIsAutoplayLoading] = useState(false);
+
+  // Sleep Timer strictly OFF by default
   const [sleepTimer, setSleepTimer] = useState<SleepTimerConfig>({
     active: false,
     paused: false,
@@ -90,15 +96,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
-  const ytPlayerRef = useRef<any>(null);
-  const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const playDurationTrackedRef = useRef<number>(0);
   const lastPlayEventLoggedRef = useRef<string | null>(null);
+  const isFetchingAutoplayRef = useRef<boolean>(false);
 
   const playbackMode: 'youtube' | 'licensed_audio' =
     currentTrack?.provider === 'licensed_audio' ? 'licensed_audio' : 'youtube';
 
-  // Initialize Audio Element for Mode B (Licensed Audio)
+  // Initialize HTML5 Audio Element for licensed audio mode
   useEffect(() => {
     const audio = new Audio();
     audio.preload = 'auto';
@@ -127,7 +132,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     const handleError = (e: any) => {
-      console.warn('Mode B HTML5 audio error:', e);
+      console.warn('HTML5 audio error:', e);
       setIsBuffering(false);
       setIsPlaying(false);
     };
@@ -150,41 +155,36 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
-  // Update MediaSession API for lock-screen controls when playing Mode B or compatible
+  // Sync with MediaSession and Notifications
   useEffect(() => {
-    if ('mediaSession' in navigator && currentTrack) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentTrack.title,
-        artist: currentTrack.artist,
-        album: currentTrack.album || 'Viora+Music Experience',
-        artwork: [
-          { src: currentTrack.coverUrl, sizes: '96x96', type: 'image/jpeg' },
-          { src: currentTrack.coverUrl, sizes: '256x256', type: 'image/jpeg' },
-          { src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' },
-        ],
+    if (currentTrack) {
+      updateMediaSession(currentTrack, isPlaying, currentTime, duration, {
+        onPlay: () => playPlayback(),
+        onPause: () => pausePlayback(),
+        onPrevious: () => playPrevious(),
+        onNext: () => playNext(),
+        onSeekTo: (seconds) => seekTo(seconds),
       });
 
-      navigator.mediaSession.setActionHandler('play', () => {
-        togglePlayPause();
-      });
-      navigator.mediaSession.setActionHandler('pause', () => {
-        togglePlayPause();
-      });
-      navigator.mediaSession.setActionHandler('previoustrack', () => {
-        playPrevious();
-      });
-      navigator.mediaSession.setActionHandler('nexttrack', () => {
-        playNext();
-      });
-      navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (details.seekTime !== undefined) {
-          seekTo(details.seekTime);
-        }
+      // Show notification on track change
+      showTrackNotification(currentTrack, isPlaying);
+    }
+  }, [currentTrack?.id, isPlaying]);
+
+  // Update MediaSession position state continuously
+  useEffect(() => {
+    if (currentTrack && duration > 0) {
+      updateMediaSession(currentTrack, isPlaying, currentTime, duration, {
+        onPlay: () => playPlayback(),
+        onPause: () => pausePlayback(),
+        onPrevious: () => playPrevious(),
+        onNext: () => playNext(),
+        onSeekTo: (seconds) => seekTo(seconds),
       });
     }
-  }, [currentTrack]);
+  }, [currentTime, duration, isPlaying]);
 
-  // Sleep Timer Interval Hook
+  // Sleep Timer countdown interval
   useEffect(() => {
     if (!sleepTimer.active || sleepTimer.paused) return;
 
@@ -194,14 +194,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const nextSec = prev.remainingSeconds - 1;
 
-        // Gradual volume reduction during final 60 seconds if configured
         if (prev.fadeVolume && nextSec <= 60 && nextSec > 0 && audioElementRef.current) {
           const fadeFraction = Math.max(0.05, nextSec / 60);
           audioElementRef.current.volume = volume * fadeFraction;
         }
 
         if (nextSec <= 0) {
-          // Timer finished - stop playback cleanly
           pausePlayback();
           return {
             ...prev,
@@ -225,15 +223,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (playbackMode !== 'youtube' || !isPlaying) return;
 
     const interval = setInterval(() => {
-      const player = window.__viora_yt_player || ytPlayerRef.current;
+      const player = window.__viora_yt_player;
       if (player && typeof player.getCurrentTime === 'function') {
         try {
           const cur = player.getCurrentTime();
           const dur = player.getDuration();
-          if (typeof cur === 'number') setCurrentTime(cur);
-          if (typeof dur === 'number' && dur > 0) setDuration(dur);
+          if (typeof cur === 'number' && !isNaN(cur)) setCurrentTime(cur);
+          if (typeof dur === 'number' && dur > 0 && !isNaN(dur)) setDuration(dur);
           playDurationTrackedRef.current += 1;
-        } catch (e) {
+        } catch {
           // player not ready
         }
       }
@@ -242,7 +240,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => clearInterval(interval);
   }, [playbackMode, isPlaying]);
 
-  // Check if playEvent should be recorded (after 10s of real listening)
+  // Record play event after 10s of real listening
   useEffect(() => {
     if (currentTrack && isPlaying && playDurationTrackedRef.current >= 10) {
       const eventKey = `${currentTrack.id}_${Math.floor(Date.now() / 60000)}`;
@@ -257,11 +255,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (audioElementRef.current && !audioElementRef.current.paused) {
       audioElementRef.current.pause();
     }
-    const player = window.__viora_yt_player || ytPlayerRef.current;
+    const player = window.__viora_yt_player;
     if (player && typeof player.pauseVideo === 'function') {
       try {
         player.pauseVideo();
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -269,14 +267,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playPlayback = () => {
+    requestNotificationPermission();
+
     if (playbackMode === 'licensed_audio' && audioElementRef.current) {
       audioElementRef.current.play().catch((err) => console.warn('Audio play prevented:', err));
     } else {
-      const player = window.__viora_yt_player || ytPlayerRef.current;
+      const player = window.__viora_yt_player;
       if (player && typeof player.playVideo === 'function') {
         try {
           player.playVideo();
-        } catch (e) {
+        } catch {
           // ignore
         }
       }
@@ -285,12 +285,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
-    // Stop existing playback
     pausePlayback();
     playDurationTrackedRef.current = 0;
     setCurrentTime(0);
 
     setCurrentTrack(track);
+
+    // Keep video container hidden by default for smooth background audio playback
+    // Can be toggled on demand from the bottom player bar
 
     if (newQueue && newQueue.length > 0) {
       setQueue(newQueue);
@@ -301,14 +303,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueueIndex(queue.length);
     }
 
-    if (track.provider === 'youtube') {
-      if (videoContainerState === 'closed') {
-        setVideoContainerState('minimized');
-      }
-    }
-
     if (track.provider === 'licensed_audio' && track.audioUrl) {
-      // Setup HTML5 audio
       if (audioElementRef.current) {
         audioElementRef.current.src = track.audioUrl;
         audioElementRef.current.volume = isMuted ? 0 : volume;
@@ -321,12 +316,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
       }
     } else {
-      // YouTube Mode A
       setIsBuffering(true);
-      // Wait for YT player to load video
-      if (ytPlayerRef.current && typeof ytPlayerRef.current.loadVideoById === 'function') {
+      const player = window.__viora_yt_player;
+      if (player && typeof player.loadVideoById === 'function') {
         try {
-          ytPlayerRef.current.loadVideoById(track.providerId);
+          player.loadVideoById(track.providerId);
+          // Lowest quality by default to optimize bandwidth & instant loading
+          if (typeof player.setPlaybackQuality === 'function') {
+            player.setPlaybackQuality('small');
+          }
           setIsPlaying(true);
           setIsBuffering(false);
         } catch (err) {
@@ -346,15 +344,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const seekTo = (seconds: number) => {
-    setCurrentTime(seconds);
+    const clamped = Math.max(0, Math.min(duration || 9999, seconds));
+    setCurrentTime(clamped);
+
     if (playbackMode === 'licensed_audio' && audioElementRef.current) {
-      audioElementRef.current.currentTime = seconds;
+      audioElementRef.current.currentTime = clamped;
     } else {
-      const player = window.__viora_yt_player || ytPlayerRef.current;
+      const player = window.__viora_yt_player;
       if (player && typeof player.seekTo === 'function') {
         try {
-          player.seekTo(seconds, true);
-        } catch (e) {
+          player.seekTo(clamped, true);
+        } catch {
           // ignore
         }
       }
@@ -369,12 +369,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (audioElementRef.current) {
       audioElementRef.current.volume = clamped;
     }
-    const player = window.__viora_yt_player || ytPlayerRef.current;
+    const player = window.__viora_yt_player;
     if (player && typeof player.setVolume === 'function') {
       try {
         player.setVolume(Math.round(clamped * 100));
         player.unMute();
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -387,7 +387,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (audioElementRef.current) {
       audioElementRef.current.muted = nextMuted;
     }
-    const player = window.__viora_yt_player || ytPlayerRef.current;
+    const player = window.__viora_yt_player;
     if (player) {
       try {
         if (nextMuted) {
@@ -395,7 +395,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } else {
           player.unMute();
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -413,6 +413,163 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   };
 
+  // Autoplay next song with Gemini taste analysis
+  const autoFetchAndPlayNextRecommendation = async () => {
+    if (isFetchingAutoplayRef.current) return;
+    isFetchingAutoplayRef.current = true;
+    setIsAutoplayLoading(true);
+
+    try {
+      const savedLangs = localStorage.getItem('viora_user_languages');
+      let userLanguages = ['Tamil', 'English', 'Hindi', 'Telugu'];
+      if (savedLangs) {
+        try {
+          const parsed = JSON.parse(savedLangs);
+          if (Array.isArray(parsed) && parsed.length > 0) userLanguages = parsed;
+        } catch {
+          // ignore
+        }
+      }
+
+      const recentHistory = playEvents.slice(0, 6).map((e) => ({
+        title: e.title,
+        artist: e.artist,
+      }));
+
+      const topFavorites = favorites.slice(0, 8).map((f) => ({
+        title: f.title,
+        artist: f.artist,
+        language: f.language,
+        genre: f.genre,
+      }));
+
+      const topReplayed = mostPlayedTracks.slice(0, 5).map((m) => ({
+        title: m.title,
+        artist: m.artist,
+        playCount: m.count,
+      }));
+
+      const res = await fetch('/api/music/next-recommendation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentTrack: currentTrack
+            ? {
+                title: currentTrack.title,
+                artist: currentTrack.artist,
+                genre: currentTrack.genre,
+                language: currentTrack.language,
+              }
+            : undefined,
+          recentHistory,
+          topFavorites,
+          topReplayed,
+          userLanguages,
+          favoriteGenres: currentTrack?.genre || 'Diverse Melodies & Hits',
+          mood: currentTrack?.moods?.[0] || 'Melodic',
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.track) {
+          setQueue((prev) => [...prev, data.track]);
+          setQueueIndex(queue.length);
+          playTrack(data.track);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('Autoplay recommendation failed:', err);
+    } finally {
+      isFetchingAutoplayRef.current = false;
+      setIsAutoplayLoading(false);
+    }
+  };
+
+  // Proactive Next Track Prediction:
+  // Decides and prepares what will play next 25 seconds before the current track finishes
+  const prefetchNextRecommendation = async () => {
+    if (isFetchingAutoplayRef.current) return;
+    if (queueIndex < queue.length - 1) return; // Next track already exists in queue!
+    isFetchingAutoplayRef.current = true;
+
+    try {
+      const savedLangs = localStorage.getItem('viora_user_languages');
+      let userLanguages = ['Tamil', 'English', 'Hindi', 'Telugu'];
+      if (savedLangs) {
+        try {
+          const parsed = JSON.parse(savedLangs);
+          if (Array.isArray(parsed) && parsed.length > 0) userLanguages = parsed;
+        } catch {
+          // ignore
+        }
+      }
+
+      const recentHistory = playEvents.slice(0, 6).map((e) => ({
+        title: e.title,
+        artist: e.artist,
+      }));
+
+      const topFavorites = favorites.slice(0, 8).map((f) => ({
+        title: f.title,
+        artist: f.artist,
+        language: f.language,
+        genre: f.genre,
+      }));
+
+      const topReplayed = mostPlayedTracks.slice(0, 5).map((m) => ({
+        title: m.title,
+        artist: m.artist,
+        playCount: m.count,
+      }));
+
+      const res = await fetch('/api/music/next-recommendation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentTrack: currentTrack
+            ? {
+                title: currentTrack.title,
+                artist: currentTrack.artist,
+                genre: currentTrack.genre,
+                language: currentTrack.language,
+              }
+            : undefined,
+          recentHistory,
+          topFavorites,
+          topReplayed,
+          userLanguages,
+          favoriteGenres: currentTrack?.genre || 'Diverse Melodies & Hits',
+          mood: currentTrack?.moods?.[0] || 'Melodic',
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.track) {
+          setQueue((prev) => {
+            if (prev.some((t) => t.id === data.track.id)) return prev;
+            return [...prev, data.track];
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Proactive next track prefetch failed:', err);
+    } finally {
+      isFetchingAutoplayRef.current = false;
+    }
+  };
+
+  // Proactive trigger effect: evaluates remaining playback time to prepare next track
+  useEffect(() => {
+    if (!currentTrack || !isPlaying || duration <= 20) return;
+    const remaining = duration - currentTime;
+    if (remaining <= 25 && remaining > 5 && queueIndex >= queue.length - 1 && !isFetchingAutoplayRef.current) {
+      prefetchNextRecommendation();
+    }
+  }, [currentTime, duration, isPlaying, queueIndex, queue.length, currentTrack]);
+
   const handleTrackEnded = () => {
     if (currentTrack) {
       recordPlayEvent(currentTrack, playDurationTrackedRef.current, true);
@@ -424,11 +581,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    playNext();
+    // Check if next song exists in queue
+    if (queue.length > 0 && queueIndex + 1 < queue.length) {
+      playNext();
+    } else {
+      // Autoplay with Gemini taste analyzer
+      autoFetchAndPlayNextRecommendation();
+    }
   };
 
   const playNext = () => {
-    if (queue.length === 0) return;
+    if (queue.length === 0) {
+      autoFetchAndPlayNextRecommendation();
+      return;
+    }
 
     if (repeatMode === 'one' && currentTrack) {
       seekTo(0);
@@ -444,10 +610,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (nextIdx >= queue.length) {
       if (repeatMode === 'all') {
         nextIdx = 0;
+        setQueueIndex(0);
+        const nextTrack = queue[0];
+        if (nextTrack) playTrack(nextTrack);
       } else {
-        pausePlayback();
-        return;
+        // Queue finished -> trigger Gemini autoplay for related songs
+        autoFetchAndPlayNextRecommendation();
       }
+      return;
     }
 
     setQueueIndex(nextIdx);
@@ -517,7 +687,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       paused: false,
       remainingSeconds: 0,
     }));
-    // Restore normal volume if faded
     if (audioElementRef.current) {
       audioElementRef.current.volume = volume;
     }
@@ -558,7 +727,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           localStorage.setItem('viora_recent_language', data.track.language);
         }
         playTrack(data.track);
-        setVideoContainerState('theater');
         return data.track;
       }
       return null;
@@ -610,10 +778,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cancelSleepTimer,
         pauseSleepTimer,
         resumeSleepTimer,
+        isAutoplayLoading,
       }}
     >
       {children}
-      {/* Hidden YouTube Iframe Mount (managed via YouTubePlayerEmbed component) */}
     </PlayerContext.Provider>
   );
 };

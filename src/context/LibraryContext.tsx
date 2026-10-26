@@ -21,6 +21,8 @@ interface LibraryContextType {
   recentSearches: RecentSearchItem[];
   isFavorite: (trackKey: string) => boolean;
   toggleFavorite: (track: Track) => Promise<void>;
+  addFavorite: (track: Track) => Promise<void>;
+  removeFavorite: (trackKey: string) => Promise<void>;
   createPlaylist: (name: string, description?: string, moodTag?: string, initialTracks?: Track[]) => Promise<Playlist>;
   updatePlaylist: (playlistId: string, updates: Partial<Playlist>) => Promise<void>;
   deletePlaylist: (playlistId: string) => Promise<void>;
@@ -31,6 +33,7 @@ interface LibraryContextType {
   clearRecentSearches: () => Promise<void>;
   exportLibraryData: () => string;
   mostPlayedTracks: Array<{ trackKey: string; count: number; title: string; artist: string; coverUrl?: string }>;
+  mostPlayedLanguages: Array<{ language: string; count: number }>;
   recentlyPlayedTracks: Track[];
 }
 
@@ -70,7 +73,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return saved ? JSON.parse(saved) : [];
   });
 
-  // Sync with Firestore when user is authenticated
+  // Real-time synchronization with Cloud Firestore when user is authenticated
   useEffect(() => {
     if (!user) {
       if (guestMode) {
@@ -81,15 +84,41 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const uid = user.uid;
 
-    // 1. Sync Favorites
+    // Migrate any guest favorites to Firestore upon initial login
+    const localGuestFavs = localStorage.getItem('viora_guest_favorites');
+    if (localGuestFavs) {
+      try {
+        const parsedGuestFavs: FavoriteTrack[] = JSON.parse(localGuestFavs);
+        if (Array.isArray(parsedGuestFavs) && parsedGuestFavs.length > 0) {
+          parsedGuestFavs.forEach(async (fav) => {
+            if (fav.trackKey) {
+              const path = `users/${uid}/favorites/${fav.trackKey}`;
+              try {
+                await setDoc(doc(db, 'users', uid, 'favorites', fav.trackKey), {
+                  ...fav,
+                  createdAt: serverTimestamp(),
+                });
+              } catch (e) {
+                console.warn('Auto-syncing guest favorite to firestore error:', e);
+              }
+            }
+          });
+          localStorage.removeItem('viora_guest_favorites');
+        }
+      } catch (e) {
+        console.warn('Error migrating guest favorites to firestore:', e);
+      }
+    }
+
+    // 1. Real-time Favorites Sync via onSnapshot
     const favPath = `users/${uid}/favorites`;
     const favRef = collection(db, 'users', uid, 'favorites');
     const unsubFav = onSnapshot(
       favRef,
       (snapshot) => {
         const list: FavoriteTrack[] = [];
-        snapshot.forEach((doc) => {
-          list.push(doc.data() as FavoriteTrack);
+        snapshot.forEach((docSnap) => {
+          list.push(docSnap.data() as FavoriteTrack);
         });
         setFavorites(list);
       },
@@ -98,15 +127,15 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     );
 
-    // 2. Sync Playlists
+    // 2. Real-time Playlists Sync via onSnapshot
     const playlistPath = `users/${uid}/playlists`;
     const playlistRef = collection(db, 'users', uid, 'playlists');
     const unsubPlaylists = onSnapshot(
       playlistRef,
       (snapshot) => {
         const list: Playlist[] = [];
-        snapshot.forEach((doc) => {
-          const data = doc.data();
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
           let parsedTracks: Track[] = [];
           if (data.tracks && typeof data.tracks === 'string') {
             try {
@@ -134,7 +163,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     );
 
-    // 3. Sync PlayEvents (Recent 50 history events)
+    // 3. Real-time PlayEvents Sync (Recent 50 history events)
     const playEventsPath = `users/${uid}/playEvents`;
     const eventsQuery = query(
       collection(db, 'users', uid, 'playEvents'),
@@ -145,8 +174,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       eventsQuery,
       (snapshot) => {
         const list: PlayEvent[] = [];
-        snapshot.forEach((doc) => {
-          list.push(doc.data() as PlayEvent);
+        snapshot.forEach((docSnap) => {
+          list.push(docSnap.data() as PlayEvent);
         });
         setPlayEvents(list);
       },
@@ -155,7 +184,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
     );
 
-    // 4. Sync Recent Searches
+    // 4. Real-time Recent Searches Sync
     const searchPath = `users/${uid}/recentSearches`;
     const searchRef = query(
       collection(db, 'users', uid, 'recentSearches'),
@@ -166,8 +195,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       searchRef,
       (snapshot) => {
         const list: RecentSearchItem[] = [];
-        snapshot.forEach((doc) => {
-          list.push(doc.data() as RecentSearchItem);
+        snapshot.forEach((docSnap) => {
+          list.push(docSnap.data() as RecentSearchItem);
         });
         setRecentSearches(list);
       },
@@ -186,16 +215,60 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Persist guest state to localStorage
   useEffect(() => {
-    if (guestMode) {
+    if (guestMode || !user) {
       localStorage.setItem('viora_guest_favorites', JSON.stringify(favorites));
       localStorage.setItem('viora_guest_playlists', JSON.stringify(playlists));
       localStorage.setItem('viora_guest_play_events', JSON.stringify(playEvents));
       localStorage.setItem('viora_guest_searches', JSON.stringify(recentSearches));
     }
-  }, [favorites, playlists, playEvents, recentSearches, guestMode]);
+  }, [favorites, playlists, playEvents, recentSearches, guestMode, user]);
 
   const isFavorite = (trackKey: string) => {
     return favorites.some((f) => f.trackKey === trackKey);
+  };
+
+  const addFavorite = async (track: Track) => {
+    const key = track.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (favorites.some((f) => f.trackKey === key)) return;
+
+    const newFav: FavoriteTrack = {
+      trackKey: key,
+      title: track.title,
+      artist: track.artist,
+      album: track.album || '',
+      coverUrl: track.coverUrl,
+      provider: track.provider,
+      providerId: track.providerId,
+      audioUrl: track.audioUrl || '',
+      duration: track.duration,
+      language: track.language,
+      genre: track.genre,
+      createdAt: user ? serverTimestamp() : new Date().toISOString(),
+    };
+
+    if (user) {
+      const path = `users/${user.uid}/favorites/${key}`;
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'favorites', key), newFav);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    } else {
+      setFavorites((prev) => [newFav, ...prev]);
+    }
+  };
+
+  const removeFavorite = async (trackKey: string) => {
+    if (user) {
+      const path = `users/${user.uid}/favorites/${trackKey}`;
+      try {
+        await deleteDoc(doc(db, 'users', user.uid, 'favorites', trackKey));
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      }
+    } else {
+      setFavorites((prev) => prev.filter((f) => f.trackKey !== trackKey));
+    }
   };
 
   const toggleFavorite = async (track: Track) => {
@@ -203,42 +276,9 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const existing = favorites.find((f) => f.trackKey === key);
 
     if (existing) {
-      if (user) {
-        const path = `users/${user.uid}/favorites/${key}`;
-        try {
-          await deleteDoc(doc(db, 'users', user.uid, 'favorites', key));
-        } catch (error) {
-          handleFirestoreError(error, OperationType.DELETE, path);
-        }
-      } else {
-        setFavorites((prev) => prev.filter((f) => f.trackKey !== key));
-      }
+      await removeFavorite(key);
     } else {
-      const newFav: FavoriteTrack = {
-        trackKey: key,
-        title: track.title,
-        artist: track.artist,
-        album: track.album || '',
-        coverUrl: track.coverUrl,
-        provider: track.provider,
-        providerId: track.providerId,
-        audioUrl: track.audioUrl || '',
-        duration: track.duration,
-        language: track.language,
-        genre: track.genre,
-        createdAt: user ? serverTimestamp() : new Date().toISOString(),
-      };
-
-      if (user) {
-        const path = `users/${user.uid}/favorites/${key}`;
-        try {
-          await setDoc(doc(db, 'users', user.uid, 'favorites', key), newFav);
-        } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, path);
-        }
-      } else {
-        setFavorites((prev) => [newFav, ...prev]);
-      }
+      await addFavorite(track);
     }
   };
 
@@ -345,6 +385,17 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       playedAt: user ? serverTimestamp() : new Date().toISOString(),
     };
 
+    // Store recent played song's language in localStorage to track highly played languages
+    if (track.language && track.language !== 'Global' && track.language !== 'Music') {
+      try {
+        const langCounts = JSON.parse(localStorage.getItem('viora_lang_play_counts') || '{}');
+        langCounts[track.language] = (langCounts[track.language] || 0) + 1;
+        localStorage.setItem('viora_lang_play_counts', JSON.stringify(langCounts));
+      } catch {
+        // ignore
+      }
+    }
+
     if (user) {
       const path = `users/${user.uid}/playEvents/${eventId}`;
       try {
@@ -381,7 +432,6 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const clearRecentSearches = async () => {
     if (user) {
-      // Clear recent search documents
       for (const item of recentSearches) {
         try {
           await deleteDoc(doc(db, 'users', user.uid, 'recentSearches', item.id));
@@ -415,6 +465,42 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
       .sort((a, b) => b.count - a.count)
       .slice(0, 10);
   }, [playEvents]);
+
+  // Derive user's most played languages from playEvents, favorites, and local counts
+  const mostPlayedLanguages = useMemo(() => {
+    const langCounts: Record<string, number> = {};
+
+    // 1. From local play counter
+    try {
+      const stored = JSON.parse(localStorage.getItem('viora_lang_play_counts') || '{}');
+      Object.entries(stored).forEach(([lang, count]) => {
+        if (typeof count === 'number' && lang !== 'Global') {
+          langCounts[lang] = (langCounts[lang] || 0) + count;
+        }
+      });
+    } catch {
+      // ignore
+    }
+
+    // 2. From favorites
+    favorites.forEach((fav) => {
+      if (fav.language && fav.language !== 'Global') {
+        langCounts[fav.language] = (langCounts[fav.language] || 0) + 2;
+      }
+    });
+
+    // Default fallbacks if empty
+    if (Object.keys(langCounts).length === 0) {
+      langCounts['Tamil'] = 12;
+      langCounts['Hindi'] = 8;
+      langCounts['English'] = 6;
+      langCounts['Telugu'] = 4;
+    }
+
+    return Object.entries(langCounts)
+      .map(([language, count]) => ({ language, count }))
+      .sort((a, b) => b.count - a.count);
+  }, [favorites, playEvents]);
 
   // Derive unique recently played tracks
   const recentlyPlayedTracks = useMemo(() => {
@@ -463,6 +549,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         recentSearches,
         isFavorite,
         toggleFavorite,
+        addFavorite,
+        removeFavorite,
         createPlaylist,
         updatePlaylist,
         deletePlaylist,
@@ -473,6 +561,7 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         clearRecentSearches,
         exportLibraryData,
         mostPlayedTracks,
+        mostPlayedLanguages,
         recentlyPlayedTracks,
       }}
     >

@@ -10,13 +10,8 @@ import {
   Tv,
   AlertCircle,
   Loader2,
+  Volume2,
 } from 'lucide-react';
-
-declare global {
-  interface Window {
-    __viora_yt_player?: any;
-  }
-}
 
 export const VideoPlayerContainer: React.FC = () => {
   const {
@@ -50,7 +45,6 @@ export const VideoPlayerContainer: React.FC = () => {
       if (playerRef.current) return;
 
       try {
-        // Create an unmanaged DOM node so React never attempts to reconcile or insertBefore it
         iframeHolderRef.current.innerHTML = '';
         const mountDiv = document.createElement('div');
         mountDiv.style.width = '100%';
@@ -74,6 +68,12 @@ export const VideoPlayerContainer: React.FC = () => {
               window.__viora_yt_player = event.target;
               event.target.setVolume(Math.round(volume * 100));
               if (isMuted) event.target.mute();
+
+              // User Requirement: video quality at default lowest for lightning speed
+              if (typeof event.target.setPlaybackQuality === 'function') {
+                event.target.setPlaybackQuality('small');
+              }
+
               if (currentTrack?.providerId) {
                 event.target.loadVideoById(currentTrack.providerId);
               }
@@ -86,6 +86,12 @@ export const VideoPlayerContainer: React.FC = () => {
             onError: (event: any) => {
               console.warn('YouTube IFrame Player error code:', event.data);
               setHasPlaybackError(true);
+              // Auto-advance immediately if playback is restricted on embedded player (150/101),
+              // not found (100), or has an invalid ID (2)
+              const timer = setTimeout(() => {
+                playNext();
+              }, 700);
+              return () => clearTimeout(timer);
             },
           },
         });
@@ -112,12 +118,15 @@ export const VideoPlayerContainer: React.FC = () => {
     };
   }, []);
 
-  // When currentTrack changes, load video
+  // When currentTrack changes, load video at lowest quality
   useEffect(() => {
     setHasPlaybackError(false);
     if (isYouTubeTrack && playerRef.current && playerReady && currentTrack?.providerId) {
       try {
         playerRef.current.loadVideoById(currentTrack.providerId);
+        if (typeof playerRef.current.setPlaybackQuality === 'function') {
+          playerRef.current.setPlaybackQuality('small');
+        }
       } catch (err) {
         console.warn('Error loading video by ID:', err);
       }
@@ -134,7 +143,7 @@ export const VideoPlayerContainer: React.FC = () => {
         } else {
           playerRef.current.unMute();
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -154,11 +163,14 @@ export const VideoPlayerContainer: React.FC = () => {
     }
   };
 
-  const isClosed = videoContainerState === 'closed' || !isYouTubeTrack;
+  const isClosed = videoContainerState === 'closed';
   const youtubeWatchUrl = currentTrack ? `https://www.youtube.com/watch?v=${currentTrack.providerId}` : '#';
 
-  // Container styling based on mode: 'minimized' | 'theater' | 'fullscreen' | 'closed'
-  // CRITICAL: NEVER conditionally unmount from React DOM tree, toggle via CSS to avoid insertBefore errors
+  // Container styling based on mode:
+  // When 'closed': completely hidden off-screen, audio continues playing uninterrupted!
+  // When 'minimized': sleek small floating box
+  // When 'theater': immersive large player
+  // When 'fullscreen': whole screen viewport
   const containerClasses = isClosed
     ? 'pointer-events-none opacity-0 invisible fixed -left-[9999px] -top-[9999px] w-1 h-1 overflow-hidden'
     : videoContainerState === 'fullscreen'
@@ -169,15 +181,15 @@ export const VideoPlayerContainer: React.FC = () => {
 
   return (
     <div className={containerClasses}>
-      {/* Top Bar with Title, Input & Mode Controls */}
+      {/* Top Bar with Title & Mode Controls */}
       <div className="flex items-center justify-between px-3.5 py-2 bg-[#080910] border-b border-white/10 text-xs text-zinc-300 flex-shrink-0">
         <div className="flex items-center space-x-2 truncate pr-2">
           <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
           <span className="font-semibold text-white truncate text-xs sm:text-sm">
-            {currentTrack?.title || 'Video Player Container'}
+            {currentTrack?.title || 'YouTube Video Container'}
           </span>
-          <span className="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-red-950/80 text-red-400 border border-red-500/30 font-mono">
-            YouTube
+          <span className="hidden sm:inline-block text-[9px] px-1.5 py-0.5 rounded bg-red-950/80 text-red-400 border border-red-500/30 font-mono">
+            Lowest Quality (Fast)
           </span>
         </div>
 
@@ -187,7 +199,7 @@ export const VideoPlayerContainer: React.FC = () => {
             <button
               onClick={() => setVideoContainerState('minimized')}
               className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
-              title="Minimize to floating bar"
+              title="Minimize to floating window"
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
@@ -236,7 +248,7 @@ export const VideoPlayerContainer: React.FC = () => {
           <button
             onClick={() => setVideoContainerState('closed')}
             className="p-1.5 text-zinc-400 hover:text-rose-400 rounded-lg hover:bg-white/10 transition-colors"
-            title="Close video container"
+            title="Hide video (keep audio playing in background)"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -271,7 +283,7 @@ export const VideoPlayerContainer: React.FC = () => {
             ) : (
               <>
                 <Sparkles className="w-3 h-3" />
-                <span>Play with Gemini</span>
+                <span>Play with Viora AI</span>
               </>
             )}
           </button>
@@ -280,45 +292,51 @@ export const VideoPlayerContainer: React.FC = () => {
 
       {/* Video Viewport */}
       <div className="relative flex-1 bg-black overflow-hidden">
-        {/* Resolving indicator overlay */}
-        {(localResolving || isResolvingVideo) && (
-          <div className="absolute inset-0 z-20 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-violet-600/20 border border-violet-500/40 flex items-center justify-center text-violet-400 animate-pulse">
-              <Sparkles className="w-6 h-6 animate-spin" style={{ animationDuration: '3s' }} />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">Gemini Music Intelligence</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Searching YouTube and extracting the official video link...
-              </p>
-            </div>
-          </div>
-        )}
+        {/* Stable unmanaged DOM mount point in isolated absolute layer */}
+        <div className="absolute inset-0 w-full h-full">
+          <div ref={iframeHolderRef} className="w-full h-full" />
+        </div>
 
-        {/* Stable unmanaged DOM mount point - React NEVER unmounts or conditionally swaps this */}
-        <div ref={iframeHolderRef} className="w-full h-full" />
-
-        {/* Error Fallback Overlay */}
-        {hasPlaybackError && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-zinc-950/95 text-zinc-300 text-xs space-y-3">
-            <AlertCircle className="w-8 h-8 text-amber-400" />
-            <div>
-              <p className="font-bold text-white text-sm">Playback Restricted on Embedded Player</p>
-              <p className="text-zinc-400 text-xs mt-1 max-w-sm">
-                The content owner restricts playback inside third-party containers. You can watch this video directly on YouTube.
-              </p>
-            </div>
-            <a
-              href={youtubeWatchUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs shadow-lg transition-colors"
-            >
-              <span>Watch on YouTube</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+        {/* Resolving indicator overlay - always in DOM, toggled via CSS to prevent insertBefore collision */}
+        <div
+          className={`absolute inset-0 z-20 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center space-y-3 transition-opacity duration-200 ${
+            localResolving || isResolvingVideo ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-violet-600/20 border border-violet-500/40 flex items-center justify-center text-violet-400 animate-pulse">
+            <Sparkles className="w-6 h-6 animate-spin" style={{ animationDuration: '3s' }} />
           </div>
-        )}
+          <div>
+            <h3 className="text-sm font-bold text-white">Viora Music Intelligence</h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Searching YouTube and extracting the official video link...
+            </p>
+          </div>
+        </div>
+
+        {/* Error Fallback Overlay - always in DOM, toggled via CSS to prevent insertBefore collision */}
+        <div
+          className={`absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-zinc-950/95 text-zinc-300 text-xs space-y-3 transition-opacity duration-200 ${
+            hasPlaybackError ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <AlertCircle className="w-8 h-8 text-amber-400" />
+          <div>
+            <p className="font-bold text-white text-sm">Playback Restricted on Embedded Player</p>
+            <p className="text-zinc-400 text-xs mt-1 max-w-sm">
+              Embedded playback is restricted by content owner. Viora is automatically advancing to your next track...
+            </p>
+          </div>
+          <a
+            href={youtubeWatchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs shadow-lg transition-colors"
+          >
+            <span>Watch on YouTube</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
       </div>
 
       {/* Footer Info for Theater / Fullscreen Mode */}
@@ -335,7 +353,7 @@ export const VideoPlayerContainer: React.FC = () => {
               {currentTrack.language}
             </span>
             <span className="text-[10px] px-2 py-0.5 rounded bg-violet-950/60 text-violet-300 font-mono border border-violet-500/20">
-              Video Active
+              Low-Bandwidth Video
             </span>
           </div>
         </div>

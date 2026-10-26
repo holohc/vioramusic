@@ -214,7 +214,7 @@ How can I help you find your sound today?`,
             <h1 className="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
               <span>Viora Music Intelligence</span>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 font-mono">
-                Gemini 3.8 Flash + Search Grounding
+                Crafted by Viora Industries • Acoustic AI
               </span>
             </h1>
             <p className="text-xs text-zinc-400">

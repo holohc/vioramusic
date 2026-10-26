@@ -1,10 +1,63 @@
 import { Router, Request, Response } from 'express';
-import { askVioraMusicIntelligence, generateSmartRecommendations, resolveSongToYouTubeVideo } from './gemini';
+import {
+  askVioraMusicIntelligence,
+  generateSmartRecommendations,
+  resolveSongToYouTubeVideo,
+  recommendNextSongBasedOnTaste,
+  getVioraPersonalizedRecommendations,
+} from './gemini';
 import { searchTracksInCatalog, VERIFIED_CATALOG, Track } from './musicCatalog';
 import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo } from './youtubeSearch';
 import { GoogleGenAI } from '@google/genai';
 
 export const apiRouter = Router();
+
+// Viora AI Personalized "Recommended for You" Endpoint
+apiRouter.post('/viora/recommendations', async (req: Request, res: Response) => {
+  try {
+    const { favoriteTracks, recentHistory, mostReplayedTracks, userLanguages, currentMood } = req.body;
+    const recommendations = await getVioraPersonalizedRecommendations({
+      favoriteTracks,
+      recentHistory,
+      mostReplayedTracks,
+      userLanguages,
+      currentMood,
+    });
+    res.json({ recommendations });
+  } catch (error: any) {
+    console.warn('Personalized recommendations error, fallback:', error);
+    res.json({
+      recommendations: VERIFIED_CATALOG.slice(0, 6).map((t) => ({
+        ...t,
+        recommendationReason: `Curated classic from your preferred ${t.language} collection`,
+      })),
+    });
+  }
+});
+
+// Next Song Taste Analyzer Autoplay Endpoint
+apiRouter.post('/music/next-recommendation', async (req: Request, res: Response) => {
+  try {
+    const { currentTrack, recentHistory, topFavorites, topReplayed, userLanguages, favoriteGenres, mood } = req.body;
+    const recommendation = await recommendNextSongBasedOnTaste({
+      currentTrack,
+      recentHistory,
+      topFavorites,
+      topReplayed,
+      userLanguages,
+      favoriteGenres,
+      mood,
+    });
+    res.json(recommendation);
+  } catch (error: any) {
+    console.error('Next recommendation error:', error);
+    const fallback = VERIFIED_CATALOG[0];
+    res.json({
+      track: fallback,
+      reason: 'Verified sound selection from Viora catalog',
+    });
+  }
+});
 
 apiRouter.get('/health', (_req: Request, res: Response) => {
   res.json({
