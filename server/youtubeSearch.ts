@@ -85,7 +85,8 @@ export async function searchYouTubeEmbeddableVideos(
 
   // Gemini keys cannot authenticate the YouTube Data API. Keep this lookup
   // optional so a missing YouTube key never adds a 10-second delay to search.
-  const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+  // GCP_API_KEY is the project-provided Google API key; keep YOUTUBE_API_KEY as an explicit override.
+  const apiKey = (process.env.YOUTUBE_API_KEY || process.env.GCP_API_KEY)?.trim();
   if (!apiKey) return [];
 
   // Enhance query with language context if not already present in search term
