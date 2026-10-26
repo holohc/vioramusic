@@ -17,15 +17,26 @@ const configuredGeminiKey =
 
 export const isGeminiConfigured = Boolean(configuredGeminiKey);
 
-// Initialize shared Gemini instance strictly with User-Agent header as required by skill guidelines
-export const ai = new GoogleGenAI({
-  apiKey: configuredGeminiKey,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+// Initialize lazily so a production function can still boot when an env var is
+// briefly unavailable during deployment. Gemini callers already have fallbacks.
+let ai: GoogleGenAI | null = null;
+
+function getGeminiClient(): GoogleGenAI {
+  if (!configuredGeminiKey) {
+    throw new Error('Gemini API key is not configured');
+  }
+
+  ai ??= new GoogleGenAI({
+    apiKey: configuredGeminiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-  },
-});
+  });
+
+  return ai;
+}
 
 // ==========================================
 // Quota & Rate Limit Circuit Breaker State
@@ -143,7 +154,7 @@ If the user's request is ambiguous with multiple distinct songs (e.g. same lyric
 
   // Tier 1: Try Gemini 3.8 Flash with Google Search Grounding
   try {
-    response = await ai.models.generateContent({
+    response = await getGeminiClient().models.generateContent({
       model: 'gemini-2.5-flash',
       contents,
       config: {
@@ -172,7 +183,7 @@ If the user's request is ambiguous with multiple distinct songs (e.g. same lyric
 
     // Tier 2: Non-quota error, try without tools
     try {
-      response = await ai.models.generateContent({
+      response = await getGeminiClient().models.generateContent({
         model: 'gemini-2.5-flash',
         contents,
         config: {
@@ -329,7 +340,7 @@ CRITICAL:
 
   // Tier 1: Grounded call
   try {
-    const response = await ai.models.generateContent({
+    const response = await getGeminiClient().models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
@@ -349,7 +360,7 @@ CRITICAL:
 
   // Tier 2: Non-grounded call
   try {
-    const response = await ai.models.generateContent({
+    const response = await getGeminiClient().models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
@@ -769,7 +780,7 @@ Instructions:
   let videoId: string | undefined;
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getGeminiClient().models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
@@ -814,7 +825,7 @@ Instructions:
     } else {
       // Non-quota error (e.g. tool timeout), try ungrounded
       try {
-        const response = await ai.models.generateContent({
+        const response = await getGeminiClient().models.generateContent({
           model: 'gemini-2.5-flash',
           contents: prompt,
           config: {
@@ -954,7 +965,7 @@ Rules:
 }`;
 
   try {
-    const geminiCall = ai.models.generateContent({
+    const geminiCall = getGeminiClient().models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
@@ -1089,7 +1100,7 @@ Rules:
 ]`;
 
   try {
-    const geminiCall = ai.models.generateContent({
+    const geminiCall = getGeminiClient().models.generateContent({
       model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
