@@ -71,12 +71,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signIn = async () => {
-    try {
-      await loginWithGoogle();
-    } catch (error) {
-      console.error('Sign-in failed:', error);
-      throw error;
-    }
+    await loginWithGoogle();
   };
 
   const signOutUser = async () => {

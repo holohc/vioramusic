@@ -3,11 +3,22 @@ import dotenv from 'dotenv';
 import { VERIFIED_CATALOG, searchTracksInCatalog, Track } from './musicCatalog';
 import { findTopEmbeddableYouTubeVideo } from './youtubeSearch';
 
+// Vite starts the Express middleware directly, so dotenv's default `.env` lookup
+// does not include the project-local development env file.
+dotenv.config({ path: '.env.development.local' });
 dotenv.config();
+
+// Keep Gemini credentials server-only. CURL_AUTH_HEADER is supported as a
+// compatibility fallback because the Vercel project stores the provided key there.
+const configuredGeminiKey =
+  process.env.GEMINI_API_KEY?.trim() ||
+  process.env.CURL_AUTH_HEADER?.replace(/^Bearer\s+/i, '').trim();
+
+export const isGeminiConfigured = Boolean(configuredGeminiKey);
 
 // Initialize shared Gemini instance strictly with User-Agent header as required by skill guidelines
 export const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: configuredGeminiKey,
   httpOptions: {
     headers: {
       'User-Agent': 'aistudio-build',
@@ -77,7 +88,7 @@ export async function askVioraMusicIntelligence(
   const lastUserMessage = messages[messages.length - 1]?.content || '';
 
   // Circuit breaker: If quota is currently exhausted or no key, bypass network calls immediately
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return generateFallbackVioraChatResponse(lastUserMessage, userContext);
   }
 
@@ -132,7 +143,7 @@ If the user's request is ambiguous with multiple distinct songs (e.g. same lyric
   // Tier 1: Try Gemini 3.8 Flash with Google Search Grounding
   try {
     response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents,
       config: {
         systemInstruction,
@@ -161,7 +172,7 @@ If the user's request is ambiguous with multiple distinct songs (e.g. same lyric
     // Tier 2: Non-quota error, try without tools
     try {
       response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-2.5-flash',
         contents,
         config: {
           systemInstruction,
@@ -285,7 +296,7 @@ export async function generateSmartRecommendations(input: {
     }));
   };
 
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return getCatalogFallback();
   }
 
@@ -318,7 +329,7 @@ CRITICAL:
   // Tier 1: Grounded call
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         tools: [{ googleSearch: {} }],
@@ -338,7 +349,7 @@ CRITICAL:
   // Tier 2: Non-grounded call
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -705,7 +716,7 @@ export async function resolveSongToYouTubeVideo(
   }
 
   // If quota is limited or no API key, use offline map or default verified track immediately
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     if (offlineMatch) {
       const res = {
         videoId: offlineMatch.videoId,
@@ -758,7 +769,7 @@ Instructions:
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         tools: [{ googleSearch: {} }],
@@ -803,7 +814,7 @@ Instructions:
       // Non-quota error (e.g. tool timeout), try ungrounded
       try {
         const response = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: 'gemini-2.5-flash',
           contents: prompt,
           config: {
             temperature: 0.1,
@@ -913,7 +924,7 @@ export async function recommendNextSongBasedOnTaste(input: {
     };
   };
 
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return getCatalogFallback();
   }
 
@@ -943,7 +954,7 @@ Rules:
 
   try {
     const geminiCall = ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
@@ -1046,7 +1057,7 @@ export async function getVioraPersonalizedRecommendations(
     }));
   };
 
-  if (isQuotaLimited() || !process.env.GEMINI_API_KEY) {
+  if (isQuotaLimited() || !configuredGeminiKey) {
     return buildCatalogRecommendations();
   }
 
@@ -1078,7 +1089,7 @@ Rules:
 
   try {
     const geminiCall = ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-2.5-flash',
       contents: prompt,
       config: {
         responseMimeType: 'application/json',

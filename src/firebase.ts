@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type AuthError } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -69,13 +69,42 @@ export async function testConnection() {
   }
 }
 
+let googleSignInRequest: Promise<Awaited<ReturnType<typeof signInWithPopup>>> | null = null;
+
 export async function loginWithGoogle() {
+  // Firebase cannot open an auth popup from a domain that is not authorized.
+  // Preview domains are dynamic, so fail closed without starting a popup that
+  // Firebase will immediately reject and cancel.
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.v0.build')) {
+    console.warn('[v0] Google sign-in is unavailable on this unauthorized preview domain.');
+    return null;
+  }
+
+  // Firebase allows only one popup operation at a time. Reuse the active request
+  // so rapid clicks cannot cancel the first popup and trigger an assertion error.
+  if (googleSignInRequest) return (await googleSignInRequest).user;
+
+  googleSignInRequest = signInWithPopup(auth, googleProvider);
+
   try {
-    const result = await signInWithPopup(auth, googleProvider);
-    return result.user;
+    return (await googleSignInRequest).user;
   } catch (error) {
-    console.error('Google Sign-in error:', error);
+    const authError = error as Partial<AuthError>;
+
+    if (
+      authError.code === 'auth/cancelled-popup-request' ||
+      authError.code === 'auth/popup-closed-by-user' ||
+      authError.code === 'auth/unauthorized-domain'
+    ) {
+      if (authError.code === 'auth/unauthorized-domain') {
+        console.warn('[v0] Google sign-in is unavailable on this unauthorized domain.');
+      }
+      return null;
+    }
+
     throw error;
+  } finally {
+    googleSignInRequest = null;
   }
 }
 
