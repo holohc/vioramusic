@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { ViewType, Track } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -93,10 +94,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
       (t) => t.language.toLowerCase() === activePrimaryLanguage.toLowerCase()
     );
     const secondaryLang = mostPlayedLanguages[1]?.language;
-    const secondaryMatches = secondaryLang
+    const secondaryMatches = (secondaryLang && secondaryLang.toLowerCase() !== activePrimaryLanguage.toLowerCase())
       ? VERIFIED_CATALOG.filter((t) => t.language.toLowerCase() === secondaryLang.toLowerCase())
       : [];
-    const combined = [...primaryMatches, ...secondaryMatches];
+    
+    // Strict deduplication by unique ID to prevent any duplicate key errors
+    const seen = new Set<string>();
+    const combined: Track[] = [];
+    for (const track of [...primaryMatches, ...secondaryMatches]) {
+      if (!seen.has(track.id)) {
+        seen.add(track.id);
+        combined.push(track);
+      }
+    }
     return combined.length > 0 ? combined : VERIFIED_CATALOG.slice(0, 8);
   }, [activePrimaryLanguage, mostPlayedLanguages]);
 
@@ -120,7 +130,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         }
       }
 
-      const res = await fetch('/api/viora/recommendations', {
+      const res = await apiFetch('/api/viora/recommendations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -318,8 +328,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {favoriteTracksAsTracks.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {favoriteTracksAsTracks.slice(0, 6).map((track) => (
-              <TrackCard key={track.id} track={track} playlistContext={favoriteTracksAsTracks} />
+            {favoriteTracksAsTracks.slice(0, 6).map((track, i) => (
+              <TrackCard key={`fav-${track.id}-${i}`} track={track} playlistContext={favoriteTracksAsTracks} />
             ))}
           </div>
         ) : (
@@ -348,8 +358,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {mostPlayedTracksAsTracks.slice(0, 6).map(({ track, count }) => (
-              <div key={track.id} className="relative group">
+            {mostPlayedTracksAsTracks.slice(0, 6).map(({ track, count }, i) => (
+              <div key={`most-${track.id}-${i}`} className="relative group">
                 <TrackCard track={track} playlistContext={mostPlayedTracksAsTracks.map((m) => m.track)} />
                 <div className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/75 backdrop-blur-md text-[9px] font-mono text-amber-300 border border-amber-500/30">
                   {count} plays
@@ -378,8 +388,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {recentlyPlayedTracks.slice(0, 6).map((track) => (
-              <TrackCard key={track.id} track={track} playlistContext={recentlyPlayedTracks} />
+            {recentlyPlayedTracks.slice(0, 6).map((track, i) => (
+              <TrackCard key={`recent-${track.id}-${i}`} track={track} playlistContext={recentlyPlayedTracks} />
             ))}
           </div>
         </section>
@@ -402,8 +412,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-          {licensedTracks.map((track) => (
-            <TrackCard key={track.id} track={track} playlistContext={licensedTracks} />
+          {licensedTracks.map((track, i) => (
+            <TrackCard key={`licensed-${track.id}-${i}`} track={track} playlistContext={licensedTracks} />
           ))}
         </div>
       </section>
@@ -433,7 +443,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {preferredTracks.map((track, i) => (
-            <TrackItem key={track.id} track={track} index={i} playlistContext={preferredTracks} />
+            <TrackItem key={`preferred-${track.id}-${i}`} track={track} index={i} playlistContext={preferredTracks} />
           ))}
         </div>
       </section>

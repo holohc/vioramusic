@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -111,7 +112,7 @@ How can I help you find your sound today?`,
         content: m.content,
       }));
 
-      const res = await fetch('/api/viora/chat', {
+      const res = await apiFetch('/api/viora/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

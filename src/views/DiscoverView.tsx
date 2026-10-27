@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -26,7 +27,7 @@ export const DiscoverView: React.FC = () => {
   const fetchSmartRecommendations = async () => {
     setLoadingSmart(true);
     try {
-      const res = await fetch('/api/viora/recommend', {
+      const res = await apiFetch('/api/viora/recommend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -162,7 +163,7 @@ export const DiscoverView: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {rahmanClassics.map((track, i) => (
-            <TrackItem key={track.id} track={track} index={i} playlistContext={rahmanClassics} />
+            <TrackItem key={`rahman-${track.id}-${i}`} track={track} index={i} playlistContext={rahmanClassics} />
           ))}
         </div>
       </section>
@@ -180,8 +181,8 @@ export const DiscoverView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-          {loFiSoundscapes.map((track) => (
-            <TrackCard key={track.id} track={track} playlistContext={loFiSoundscapes} />
+          {loFiSoundscapes.map((track, i) => (
+            <TrackCard key={`lofi-${track.id}-${i}`} track={track} playlistContext={loFiSoundscapes} />
           ))}
         </div>
       </section>
@@ -197,8 +198,8 @@ export const DiscoverView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-          {workoutElectronic.map((track) => (
-            <TrackCard key={track.id} track={track} playlistContext={workoutElectronic} />
+          {workoutElectronic.map((track, i) => (
+            <TrackCard key={`workout-${track.id}-${i}`} track={track} playlistContext={workoutElectronic} />
           ))}
         </div>
       </section>

@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Track } from '../types';
 import { useLibrary } from './LibraryContext';
@@ -449,7 +450,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         playCount: m.count,
       }));
 
-      const res = await fetch('/api/music/next-recommendation', {
+      const res = await apiFetch('/api/music/next-recommendation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -524,7 +525,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         playCount: m.count,
       }));
 
-      const res = await fetch('/api/music/next-recommendation', {
+      const res = await apiFetch('/api/music/next-recommendation', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -709,7 +710,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (queue[queueIndex]?.language && queue[queueIndex]?.language !== 'Global' ? queue[queueIndex].language : '') ||
         'Tamil';
 
-      const res = await fetch('/api/music/resolve-and-play', {
+      const res = await apiFetch('/api/music/resolve-and-play', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

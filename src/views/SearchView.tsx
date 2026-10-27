@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { apiFetch } from "../utils/apiClient";
+import React, { useState, useEffect, useMemo } from 'react';
 import { Track } from '../types';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -42,8 +43,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [instantResolving, setInstantResolving] = useState(false);
-  const searchRequestRef = useRef<AbortController | null>(null);
-  const latestSearchRef = useRef(0);
 
   // Reorder user languages placing most played language first
   const prioritizedLanguages = useMemo(() => {
@@ -84,10 +83,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
   }, [query, languageFilter, genreFilter, versionType, activeBrowseTab]);
 
   const performSearch = async (searchTerm: string) => {
-    searchRequestRef.current?.abort();
-    const controller = new AbortController();
-    searchRequestRef.current = controller;
-    const requestId = ++latestSearchRef.current;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -104,10 +99,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
       if (genreFilter !== 'All') params.set('genre', genreFilter);
       if (versionType !== 'all') params.set('versionType', versionType);
 
-      const res = await fetch(`/api/music/search?${params.toString()}`, {
-        signal: controller.signal,
-      });
-      if (res.ok && requestId === latestSearchRef.current) {
+      const res = await apiFetch(`/api/music/search?${params.toString()}`);
+      if (res.ok) {
         const data = await res.json();
         setResults(data.tracks || []);
         if (searchTerm.trim()) {
@@ -115,9 +108,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
         }
       }
     } catch (e) {
-      if (!controller.signal.aborted) console.warn('Search request error:', e);
+      console.warn('Search request error:', e);
     } finally {
-      if (requestId === latestSearchRef.current) setLoading(false);
+      setLoading(false);
     }
   };
 
