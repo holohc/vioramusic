@@ -1,9 +1,9 @@
 /**
  * Viora+Music Production API Client
  * 
- * Provides robust URL resolution, CORS compatibility, and error handling
+ * Provides robust URL resolution, CORS compatibility, safe diagnostics, and error handling
  * whether running in AI Studio Preview, full-stack Express production,
- * or decoupled static frontend + API backend deployment.
+ * or Vercel serverless deployment.
  */
 
 export function normalizeApiBaseUrl(rawUrl?: string): string {
@@ -40,7 +40,7 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
 
   const mergedHeaders = {
     ...defaultHeaders,
-    ...(options.headers as Record<string, string> || {}),
+    ...((options.headers as Record<string, string>) || {}),
   };
 
   try {
@@ -48,6 +48,13 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
       ...options,
       headers: mergedHeaders,
     });
+
+    // Safe Diagnostic Logging (Requirement 6: records failing route and status without logging secrets or credentials)
+    if (!res.ok) {
+      const errorCategory = res.status === 404 ? 'ROUTE_NOT_FOUND' : res.status >= 500 ? 'SERVER_ERROR' : 'CLIENT_REQUEST_ERROR';
+      console.warn(`[Viora Client Diagnostic] ${options.method || 'GET'} ${cleanPath} -> HTTP ${res.status} [Category: ${errorCategory}]`);
+    }
+
     return res;
   } catch (err: any) {
     // If a cross-origin configured URL failed and we are not already on the same origin,
@@ -58,12 +65,16 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
           ...options,
           headers: mergedHeaders,
         });
+        if (!fallbackRes.ok) {
+          console.warn(`[Viora Client Diagnostic] Fallback ${cleanPath} returned HTTP ${fallbackRes.status}`);
+        }
         return fallbackRes;
       } catch {
-        // Fallback also failed, throw original error
+        // Fallback also failed, proceed with logging original error
       }
     }
-    console.warn(`[Viora API Client] Network failure fetching ${targetUrl}:`, err?.message || err);
+
+    console.warn(`[Viora Client Diagnostic] Network failure fetching ${cleanPath} [Category: NETWORK_ERROR]: ${err?.message || 'Connection refused'}`);
     throw err;
   }
 }
