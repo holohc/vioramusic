@@ -157,12 +157,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.recommendations) && data.recommendations.length > 0) {
-          setRecommendedTracks(data.recommendations);
+          const seen = new Set<string>();
+          const deduped: Array<Track & { recommendationReason?: string }> = [];
+          for (const item of data.recommendations) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              deduped.push(item);
+            }
+          }
+          setRecommendedTracks(deduped);
           return;
         }
       }
-    } catch (err) {
-      console.warn('Personalized recommendations fetch error:', err);
+    } catch {
+      // Graceful fallback to verified catalog
     } finally {
       setIsLoadingRecommendations(false);
     }
@@ -282,8 +290,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
-          {recommendedTracks.slice(0, 6).map((track) => (
-            <div key={track.id} className="flex flex-col">
+          {recommendedTracks.slice(0, 6).map((track, i) => (
+            <div key={`rec-${track.id}-${i}`} className="flex flex-col">
               <TrackCard track={track} playlistContext={recommendedTracks} />
               {track.recommendationReason && (
                 <p className="text-[10px] text-violet-300/80 mt-1 line-clamp-1 italic px-0.5">

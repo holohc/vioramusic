@@ -299,9 +299,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             <div className="max-h-72 overflow-y-auto divide-y divide-white/5">
               {matchingTracks.length > 0 ? (
-                matchingTracks.map((track) => (
+                matchingTracks.map((track, i) => (
                   <div
-                    key={track.id}
+                    key={`nav-match-${track.id}-${i}`}
                     onClick={() => handleSelectTrack(track)}
                     className="flex items-center justify-between px-3.5 py-2.5 hover:bg-white/[0.06] cursor-pointer group transition-colors"
                   >

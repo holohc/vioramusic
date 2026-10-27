@@ -102,7 +102,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
       const res = await apiFetch(`/api/music/search?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setResults(data.tracks || []);
+        const rawTracks: Track[] = data.tracks || [];
+        const seen = new Set<string>();
+        const deduped: Track[] = [];
+        for (const t of rawTracks) {
+          if (!seen.has(t.id)) {
+            seen.add(t.id);
+            deduped.push(t);
+          }
+        }
+        setResults(deduped);
         if (searchTerm.trim()) {
           addRecentSearch(searchTerm.trim(), 'Music Search');
         }
@@ -411,15 +420,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
           viewMode === 'list' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {results.map((track, i) => (
-                <div key={track.id} className="relative group">
+                <div key={`search-list-${track.id}-${i}`} className="relative group">
                   <TrackItem track={track} index={i} playlistContext={results} />
                 </div>
               ))}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {results.map((track) => (
-                <TrackCard key={track.id} track={track} playlistContext={results} />
+              {results.map((track, i) => (
+                <TrackCard key={`search-grid-${track.id}-${i}`} track={track} playlistContext={results} />
               ))}
             </div>
           )

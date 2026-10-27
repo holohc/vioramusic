@@ -108,7 +108,7 @@ export const MoodsView: React.FC<MoodsViewProps> = ({ onNavigateToViora }) => {
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {filteredTracks.map((track, i) => (
-            <TrackItem key={track.id} track={track} index={i} playlistContext={filteredTracks} />
+            <TrackItem key={`mood-${track.id}-${i}`} track={track} index={i} playlistContext={filteredTracks} />
           ))}
         </div>
       </div>

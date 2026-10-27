@@ -37,8 +37,8 @@ apiRouter.post('/viora/recommendations', async (req: Request, res: Response) => 
       currentMood,
     });
     res.json({ recommendations });
-  } catch (error: any) {
-    console.warn('Personalized recommendations error, fallback:', error);
+  } catch {
+    console.info('[Viora AI] Serving recommendations fallback.');
     res.json({
       recommendations: VERIFIED_CATALOG.slice(0, 6).map((t) => ({
         ...t,

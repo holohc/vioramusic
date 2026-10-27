@@ -17,6 +17,8 @@ export function getEffectiveApiKey(): string {
 }
 
 // Initialize shared Gemini instance strictly with User-Agent header as required by skill guidelines
+export const isGeminiConfigured = Boolean(getEffectiveApiKey());
+
 export const ai = new GoogleGenAI({
   apiKey: getEffectiveApiKey() || "unconfigured-gemini-key",
   httpOptions: {
@@ -35,9 +37,30 @@ export function isQuotaLimited(): boolean {
   return Date.now() < quotaCooldownUntil;
 }
 
-export function activateQuotaCooldown(durationMs = 5 * 60 * 1000): void {
-  quotaCooldownUntil = Date.now() + durationMs;
-  console.info('[Viora Music] Gemini quota cooldown active for 5m. Seamlessly serving verified catalog.');
+export function extractRetryDelayMs(err: any): number {
+  try {
+    const raw = typeof err === 'string' ? err : JSON.stringify(err);
+    // Extract retryDelay e.g. "retryDelay": "60837s"
+    const matchSeconds = raw.match(/"retryDelay"\s*:\s*"(\d+)s"/);
+    if (matchSeconds && matchSeconds[1]) {
+      return parseInt(matchSeconds[1], 10) * 1000;
+    }
+    // Extract retry in ... e.g. "retry in 16h53m"
+    const matchHours = raw.match(/retry in\s+(\d+)h/i);
+    if (matchHours && matchHours[1]) {
+      return parseInt(matchHours[1], 10) * 3600 * 1000;
+    }
+  } catch {
+    // fallback
+  }
+  // Default to 1 hour circuit-breaker on 429 quota exhaustion
+  return 60 * 60 * 1000;
+}
+
+export function activateQuotaCooldown(durationMs = 60 * 60 * 1000): void {
+  quotaCooldownUntil = Math.max(quotaCooldownUntil, Date.now() + durationMs);
+  const minutes = Math.round(durationMs / 60000);
+  console.info(`[Viora AI] Gemini quota circuit-breaker active for ${minutes}m. Seamlessly serving verified catalog.`);
 }
 
 export function isRateLimitOrQuotaError(err: any): boolean {
@@ -50,8 +73,11 @@ export function isRateLimitOrQuotaError(err: any): boolean {
     code === '429' ||
     msg.includes('429') ||
     msg.includes('quota') ||
+    msg.includes('Quota') ||
     msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('ResourceExhausted')
+    msg.includes('ResourceExhausted') ||
+    msg.includes('rate-limits') ||
+    msg.includes('rate_limit')
   );
 }
 
@@ -1011,9 +1037,11 @@ Rules:
     }
   } catch (err: any) {
     if (isRateLimitOrQuotaError(err)) {
-      activateQuotaCooldown();
+      activateQuotaCooldown(extractRetryDelayMs(err));
+      console.info('[Viora AI] Gemini daily quota reached. Autoplay flowing via verified catalog.');
+    } else {
+      console.info('[Viora AI] Next song autoplay flowing via verified catalog.');
     }
-    console.warn('Next song taste recommendation fast fallback:', err?.message || err);
   }
 
   return getCatalogFallback();
@@ -1038,7 +1066,7 @@ export async function getVioraPersonalizedRecommendations(
   const recentList = (params.recentHistory || []).map((t) => `${t.title} by ${t.artist}`);
   const replayedList = (params.mostReplayedTracks || []).map((t) => `${t.title} by ${t.artist}`);
 
-  // Catalog fallback generator prioritizing user languages and favorites
+  // Catalog fallback generator prioritizing user languages and favorites with strict deduplication
   const buildCatalogRecommendations = (): Array<Track & { recommendationReason: string }> => {
     const langTracks = VERIFIED_CATALOG.filter((t) =>
       languages.some((l) => t.language.toLowerCase() === l.toLowerCase())
@@ -1047,7 +1075,16 @@ export async function getVioraPersonalizedRecommendations(
     const shuffled = [...pool].sort(() => 0.5 - Math.random());
     const selected = shuffled.slice(0, 8);
 
-    return selected.map((t, idx) => ({
+    const seen = new Set<string>();
+    const uniqueTracks: Track[] = [];
+    for (const t of selected) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        uniqueTracks.push(t);
+      }
+    }
+
+    return uniqueTracks.map((t, idx) => ({
       ...t,
       recommendationReason: idx % 3 === 0
         ? `Based on your love for ${t.language} acoustic rhythms`
@@ -1154,14 +1191,24 @@ Rules:
       }
 
       if (results.length > 0) {
-        return results;
+        const seen = new Set<string>();
+        const uniqueResults: Array<Track & { recommendationReason: string }> = [];
+        for (const item of results) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            uniqueResults.push(item);
+          }
+        }
+        return uniqueResults;
       }
     }
   } catch (err: any) {
     if (isRateLimitOrQuotaError(err)) {
-      activateQuotaCooldown();
+      activateQuotaCooldown(extractRetryDelayMs(err));
+      console.info('[Viora AI] Gemini daily quota reached. Seamlessly serving verified catalog recommendations.');
+    } else {
+      console.info('[Viora AI] Recommendations served from verified catalog.');
     }
-    console.warn('Personalized recommendations fast fallback:', err?.message || err);
   }
 
   return buildCatalogRecommendations();

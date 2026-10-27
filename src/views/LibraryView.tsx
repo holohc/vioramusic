@@ -301,7 +301,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           {favoriteTracks.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {favoriteTracks.map((track, i) => (
-                <TrackItem key={track.id} track={track} index={i} playlistContext={favoriteTracks} />
+                <TrackItem key={`lib-fav-${track.id}-${i}`} track={track} index={i} playlistContext={favoriteTracks} />
               ))}
             </div>
           ) : (
@@ -323,7 +323,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           {recentlyPlayedTracks.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {recentlyPlayedTracks.map((track, i) => (
-                <TrackItem key={track.id} track={track} index={i} playlistContext={recentlyPlayedTracks} />
+                <TrackItem key={`lib-recent-${track.id}-${i}`} track={track} index={i} playlistContext={recentlyPlayedTracks} />
               ))}
             </div>
           ) : (
@@ -358,7 +358,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   moods: ['Comfort Music'],
                 };
                 return (
-                  <div key={item.trackKey} className="relative">
+                  <div key={`lib-most-${item.trackKey}-${i}`} className="relative">
                     <TrackItem track={trackObj} index={i} />
                     <span className="absolute top-2 right-12 text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 border border-violet-500/30 text-violet-300 font-mono">
                       {item.count} play{item.count === 1 ? '' : 's'}
