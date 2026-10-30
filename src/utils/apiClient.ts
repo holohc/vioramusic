@@ -21,6 +21,28 @@ const CONFIGURED_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_UR
 
 export function getApiUrl(path: string): string {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
+
+  // When hosted on the same Vercel domain or running in browser preview,
+  // relative endpoints (/api/...) prevent unnecessary cross-origin latency, CORS preflights, and SSL errors
+  if (typeof window !== 'undefined') {
+    if (!CONFIGURED_BASE_URL) {
+      return cleanPath;
+    }
+    try {
+      const configuredHost = new URL(CONFIGURED_BASE_URL).host;
+      if (
+        window.location.host === configuredHost ||
+        window.location.hostname.endsWith('vercel.app') ||
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1'
+      ) {
+        return cleanPath;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   if (!CONFIGURED_BASE_URL) {
     return cleanPath;
   }

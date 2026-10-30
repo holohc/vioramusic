@@ -8,7 +8,7 @@ import {
   isGeminiConfigured,
 } from './gemini';
 import { searchTracksInCatalog, VERIFIED_CATALOG, Track } from './musicCatalog';
-import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo } from './youtubeSearch';
+import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo, getYouTubeApiKey } from './youtubeSearch';
 import { GoogleGenAI } from '@google/genai';
 
 export const apiRouter = Router();
@@ -78,6 +78,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
     platform: 'Viora+Music Intelligent Audio Platform',
     time: new Date().toISOString(),
     geminiConfigured: isGeminiConfigured,
+    youtubeConfigured: Boolean(getYouTubeApiKey()),
   });
 });
 

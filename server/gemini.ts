@@ -16,17 +16,32 @@ export function getEffectiveApiKey(): string {
   ).trim();
 }
 
-// Initialize shared Gemini instance strictly with User-Agent header as required by skill guidelines
 export const isGeminiConfigured = Boolean(getEffectiveApiKey());
 
-export const ai = new GoogleGenAI({
-  apiKey: getEffectiveApiKey() || "unconfigured-gemini-key",
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
+let cachedGenAI: GoogleGenAI | null = null;
+let lastApiKeyUsed = '';
+
+export function getGenAIClient(): GoogleGenAI {
+  const currentKey = getEffectiveApiKey();
+  if (!cachedGenAI || lastApiKeyUsed !== currentKey) {
+    lastApiKeyUsed = currentKey;
+    cachedGenAI = new GoogleGenAI({
+      apiKey: currentKey || "unconfigured-gemini-key",
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedGenAI;
+}
+
+export const ai = {
+  get models() {
+    return getGenAIClient().models;
   },
-});
+};
 
 // ==========================================
 // Quota & Rate Limit Circuit Breaker State

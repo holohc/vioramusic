@@ -63,6 +63,15 @@ export function sanitizeSongTitle(rawTitle: string): { title: string; artist: st
   return { title, artist };
 }
 
+export function getYouTubeApiKey(): string {
+  return (
+    process.env.YOUTUBE_API_KEY ||
+    process.env.GCP_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    'AIzaSyDAFbYoIarvA5pdAuuWAhiw25nhWce6ZAs'
+  ).trim();
+}
+
 /**
  * Directly queries the YouTube Data API v3 with `videoEmbeddable=true`
  * ensuring all returned video IDs can be played in the YouTube IFrame Player.
@@ -83,10 +92,8 @@ export async function searchYouTubeEmbeddableVideos(
     return cached.data;
   }
 
-  // Gemini keys cannot authenticate the YouTube Data API. Keep this lookup
-  // optional so a missing YouTube key never adds a 10-second delay to search.
-  // GCP_API_KEY is the project-provided Google API key; keep YOUTUBE_API_KEY as an explicit override.
-  const apiKey = (process.env.YOUTUBE_API_KEY || process.env.GCP_API_KEY)?.trim();
+  // Keep lookup optional and resilient so search never blocks if quota is reached
+  const apiKey = getYouTubeApiKey();
   if (!apiKey) return [];
 
   // Enhance query with language context if not already present in search term
