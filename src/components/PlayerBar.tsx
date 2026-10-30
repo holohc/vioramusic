@@ -51,9 +51,9 @@ export const PlayerBar: React.FC = () => {
 
   if (!currentTrack) {
     return (
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#090b11]/90 backdrop-blur-xl border-t border-white/5 py-3 px-4 text-center">
-        <p className="text-xs text-zinc-500">
-          Select any track, search any song title, or ask <span className="text-violet-400 font-semibold">Viora</span> to begin listening.
+      <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/85 backdrop-blur-2xl border-t border-white/10 py-3 px-4 text-center">
+        <p className="text-xs text-zinc-400">
+          Select any track, search any song title, or press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[10px]">V</kbd> for voice search.
         </p>
       </div>
     );
@@ -62,7 +62,7 @@ export const PlayerBar: React.FC = () => {
   const isFav = isFavorite(currentTrack.id.replace(/[^a-zA-Z0-9_-]/g, '_'));
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 bg-[#0c0e18]/95 backdrop-blur-2xl border-t border-white/10 shadow-2xl transition-all">
+    <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/90 backdrop-blur-2xl border-t border-white/10 shadow-2xl transition-all">
       {/* Accurate Scrubber with Smooth Dragging */}
       <AudioSeekBar
         currentTime={currentTime}
@@ -86,7 +86,7 @@ export const PlayerBar: React.FC = () => {
             />
             {isBuffering && (
               <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
-                <span className="w-4 h-4 border-2 border-violet-400 border-t-transparent rounded-full animate-spin"></span>
+                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
               </div>
             )}
           </div>
@@ -95,11 +95,11 @@ export const PlayerBar: React.FC = () => {
             <div className="flex items-center space-x-1.5">
               <h4
                 onClick={() => setIsExpanded(true)}
-                className="text-sm font-semibold text-white truncate cursor-pointer hover:text-violet-400 transition-colors"
+                className="text-sm font-semibold text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
               >
                 {currentTrack.title}
               </h4>
-              <span className="text-[9px] px-1.5 py-0.2 rounded bg-violet-950/60 text-violet-300 font-mono border border-violet-500/20 flex-shrink-0">
+              <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-zinc-300 font-mono border border-white/10 flex-shrink-0">
                 {currentTrack.language}
               </span>
             </div>
@@ -124,7 +124,7 @@ export const PlayerBar: React.FC = () => {
             <button
               onClick={toggleShuffle}
               className={`hidden sm:inline-block p-1.5 rounded-lg transition-colors ${
-                shuffle ? 'text-violet-400 bg-violet-500/10' : 'text-zinc-500 hover:text-white'
+                shuffle ? 'text-white bg-white/15' : 'text-zinc-500 hover:text-white'
               }`}
               title="Shuffle"
             >
@@ -134,27 +134,28 @@ export const PlayerBar: React.FC = () => {
             <button
               onClick={playPrevious}
               className="p-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 active:scale-90 transition-all"
-              title="Previous"
+              title="Previous (ArrowLeft)"
             >
               <SkipBack className="w-5 h-5" />
             </button>
 
+            {/* High-Contrast Crisp Minimalist White Play Button */}
             <button
               onClick={togglePlayPause}
-              className="w-10 h-10 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-violet-950/50 active:scale-95 transition-all"
-              title={isPlaying ? 'Pause' : 'Play'}
+              className="w-10 h-10 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center shadow-lg shadow-white/10 active:scale-95 transition-all"
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
             >
-              {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
+              {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
             </button>
 
             <button
               onClick={playNext}
               disabled={isAutoplayLoading}
               className="p-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 active:scale-90 transition-all disabled:opacity-50"
-              title="Next"
+              title="Next (ArrowRight)"
             >
               {isAutoplayLoading ? (
-                <Loader2 className="w-5 h-5 animate-spin text-violet-400" />
+                <Loader2 className="w-5 h-5 animate-spin text-white" />
               ) : (
                 <SkipForward className="w-5 h-5" />
               )}
@@ -163,7 +164,7 @@ export const PlayerBar: React.FC = () => {
             <button
               onClick={cycleRepeatMode}
               className={`hidden sm:inline-block p-1.5 rounded-lg transition-colors ${
-                repeatMode !== 'off' ? 'text-violet-400 bg-violet-500/10' : 'text-zinc-500 hover:text-white'
+                repeatMode !== 'off' ? 'text-white bg-white/15' : 'text-zinc-500 hover:text-white'
               }`}
               title={`Repeat: ${repeatMode}`}
             >
@@ -186,9 +187,9 @@ export const PlayerBar: React.FC = () => {
             </span>
 
             {isAutoplayLoading && (
-              <span className="text-[10px] text-violet-400 flex items-center space-x-1 ml-2">
-                <Sparkles className="w-3 h-3 animate-spin" />
-                <span>Viora AI Autoplay analyzing...</span>
+              <span className="text-[10px] text-zinc-300 flex items-center space-x-1 ml-2">
+                <Sparkles className="w-3 h-3 animate-spin text-white" />
+                <span>Viora AI analyzing next track...</span>
               </span>
             )}
           </div>
@@ -196,10 +197,10 @@ export const PlayerBar: React.FC = () => {
 
         {/* Right: Interactive Visual Equalizer, Video Toggle, Volume & Expand */}
         <div className="flex items-center space-x-2 sm:space-x-3">
-          {/* Interactive Visual Equalizer with Genre Adaptability */}
+          {/* Interactive Visual Equalizer */}
           <VisualEqualizer currentTrack={currentTrack} isPlaying={isPlaying} />
 
-          {/* Video Container Visibility Toggle (Exclusively controlled in PlayerBar) */}
+          {/* Video Container Visibility Toggle */}
           <div className="flex items-center">
             <button
               onClick={() => {
@@ -213,44 +214,44 @@ export const PlayerBar: React.FC = () => {
               }}
               className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                 videoContainerState === 'theater' || videoContainerState === 'fullscreen'
-                  ? 'bg-violet-600 text-white shadow-md shadow-violet-950/50'
+                  ? 'bg-white text-black shadow-md shadow-white/10'
                   : videoContainerState === 'minimized'
-                  ? 'bg-red-950/60 text-red-300 border border-red-500/30'
+                  ? 'bg-white/15 text-white border border-white/20'
                   : 'bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/[0.08] border border-white/5'
               }`}
               title={
                 videoContainerState === 'closed'
-                  ? 'Video is Hidden (Audio Only). Click to show floating video!'
+                  ? 'Video is Hidden (Audio Only). Click to show mini video dock!'
                   : videoContainerState === 'minimized'
-                  ? 'Video is Minimized. Click to expand to Theater mode!'
-                  : 'Video is in Theater mode. Click to hide video (audio continues in background)!'
+                  ? 'Video is in Mini Dock. Click to expand to Theater mode!'
+                  : 'Video is in Theater mode. Click to hide video dock!'
               }
             >
-              <Tv className={`w-3.5 h-3.5 ${videoContainerState !== 'closed' ? 'text-red-400 animate-pulse' : 'text-zinc-400'}`} />
+              <Tv className={`w-3.5 h-3.5 ${videoContainerState !== 'closed' ? 'text-white' : 'text-zinc-400'}`} />
               <span className="hidden sm:inline-block text-[11px]">
                 {videoContainerState === 'closed'
                   ? 'Show Video'
                   : videoContainerState === 'minimized'
-                  ? 'Mini Video'
+                  ? 'Mini Dock'
                   : 'Theater'}
               </span>
             </button>
           </div>
 
-          {/* Sleep Timer Indicator (Off by default) */}
+          {/* Sleep Timer Indicator */}
           {sleepTimer.active && (
             <div
               title={`Sleep timer active (${Math.ceil(sleepTimer.remainingSeconds / 60)}m remaining)`}
-              className="hidden lg:flex items-center space-x-1 px-2 py-1 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-300 text-xs font-mono"
+              className="hidden lg:flex items-center space-x-1 px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-white text-xs font-mono"
             >
-              <Clock className="w-3 h-3 text-violet-400 animate-pulse" />
+              <Clock className="w-3 h-3 text-white animate-pulse" />
               <span>{Math.ceil(sleepTimer.remainingSeconds / 60)}m</span>
             </div>
           )}
 
           {/* Volume Control */}
           <div className="hidden md:flex items-center space-x-2">
-            <button onClick={toggleMute} className="text-zinc-400 hover:text-white transition-colors">
+            <button onClick={toggleMute} className="text-zinc-400 hover:text-white transition-colors" title="Mute/Unmute (M)">
               {isMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
             <input
@@ -260,7 +261,7 @@ export const PlayerBar: React.FC = () => {
               step={0.02}
               value={isMuted ? 0 : volume}
               onChange={(e) => setVolumeLevel(parseFloat(e.target.value))}
-              className="w-18 h-1 bg-zinc-800 rounded-lg appearance-none accent-violet-500 cursor-pointer"
+              className="w-18 h-1 bg-zinc-800 rounded-lg appearance-none accent-white cursor-pointer"
             />
           </div>
 

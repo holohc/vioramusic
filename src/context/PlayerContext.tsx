@@ -81,8 +81,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isExpanded, setIsExpanded] = useState(false);
   const [showYouTubeEmbed, setShowYouTubeEmbed] = useState(true);
 
-  // Video container default is strictly 'closed' (hidden offscreen, continuous background audio)
-  const [videoContainerState, setVideoContainerState] = useState<'closed' | 'minimized' | 'theater' | 'fullscreen'>('closed');
+  // Video container default is strictly 'minimized' as requested (highly minimized, fully controlled by Viora+Music)
+  const [videoContainerState, setVideoContainerState] = useState<'closed' | 'minimized' | 'theater' | 'fullscreen'>('minimized');
   const [isResolvingVideo, setIsResolvingVideo] = useState(false);
   const [isAutoplayLoading, setIsAutoplayLoading] = useState(false);
 

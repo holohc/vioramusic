@@ -82,38 +82,58 @@ export async function testConnection() {
 
 let googleSignInRequest: Promise<Awaited<ReturnType<typeof signInWithPopup>>> | null = null;
 
-export async function loginWithGoogle() {
-  // Firebase cannot open an auth popup from a domain that is not authorized.
-  // Preview domains are dynamic, so fail closed without starting a popup that
-  // Firebase will immediately reject and cancel.
+export interface AuthResult {
+  user: any;
+  error?: string | null;
+  code?: string | null;
+}
+
+export async function loginWithGoogle(): Promise<AuthResult> {
+  // Check if running on dynamic preview sandbox that cannot support popup
   if (typeof window !== 'undefined' && window.location.hostname.endsWith('.v0.build')) {
-    console.warn('[v0] Google sign-in is unavailable on this unauthorized preview domain.');
-    return null;
+    const msg = 'Google Sign-In is unavailable on dynamic preview sandboxes. You can continue as Guest with full local sound features.';
+    console.warn('[Viora Auth]', msg);
+    return { user: null, error: msg, code: 'auth/unauthorized-domain' };
   }
 
-  // Firebase allows only one popup operation at a time. Reuse the active request
-  // so rapid clicks cannot cancel the first popup and trigger an assertion error.
-  if (googleSignInRequest) return (await googleSignInRequest).user;
-
-  googleSignInRequest = signInWithPopup(auth, googleProvider);
+  // Firebase allows only one popup operation at a time. Reuse active request
+  if (googleSignInRequest) {
+    try {
+      const res = await googleSignInRequest;
+      return { user: res.user, error: null };
+    } catch {
+      return { user: null, error: null };
+    }
+  }
 
   try {
-    return (await googleSignInRequest).user;
-  } catch (error) {
+    googleSignInRequest = signInWithPopup(auth, googleProvider);
+    const res = await googleSignInRequest;
+    return { user: res.user, error: null };
+  } catch (error: any) {
     const authError = error as Partial<AuthError>;
+    const code = authError.code || 'unknown';
 
-    if (
-      authError.code === 'auth/cancelled-popup-request' ||
-      authError.code === 'auth/popup-closed-by-user' ||
-      authError.code === 'auth/unauthorized-domain'
-    ) {
-      if (authError.code === 'auth/unauthorized-domain') {
-        console.warn('[v0] Google sign-in is unavailable on this unauthorized domain.');
-      }
-      return null;
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return { user: null, error: null, code };
     }
 
-    throw error;
+    if (code === 'auth/unauthorized-domain') {
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'your domain';
+      const msg = `Domain "${currentHost}" is not yet authorized in Firebase Console (Authentication > Settings > Authorized Domains). You can continue as Guest or add this domain in Firebase.`;
+      console.warn('[Viora Auth]', msg);
+      return { user: null, error: msg, code };
+    }
+
+    if (code === 'auth/popup-blocked') {
+      const msg = 'The Google Sign-In popup was blocked by your browser. Please allow popups for this site, or explore as Guest.';
+      console.warn('[Viora Auth]', msg);
+      return { user: null, error: msg, code };
+    }
+
+    const genericMsg = authError.message || 'Authentication encountered an error. Please try again or continue as Guest.';
+    console.warn('[Viora Auth Error]', code, genericMsg);
+    return { user: null, error: genericMsg, code };
   } finally {
     googleSignInRequest = null;
   }

@@ -9,6 +9,8 @@ interface AuthContextType {
   userProfile: UserProfile | null;
   loading: boolean;
   guestMode: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   signIn: () => Promise<void>;
   signOutUser: () => Promise<void>;
   continueAsGuest: () => void;
@@ -23,6 +25,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [guestMode, setGuestMode] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
     // Test initial connection as required by skill guidelines
@@ -32,6 +35,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(currentUser);
       if (currentUser) {
         setGuestMode(false);
+        setAuthError(null);
         const userDocRef = doc(db, 'users', currentUser.uid);
         try {
           const docSnap = await getDoc(userDocRef);
@@ -59,7 +63,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUserProfile(newProfile);
           }
         } catch (error) {
-          handleFirestoreError(error, OperationType.GET, `users/${currentUser.uid}`);
+          console.warn('Firestore user profile fetch warning:', error);
+          // Set temporary profile in memory so session continues seamlessly
+          setUserProfile({
+            uid: currentUser.uid,
+            email: currentUser.email || 'user@viora.app',
+            displayName: currentUser.displayName || 'Viora Listener',
+            photoURL: currentUser.photoURL || '',
+            primaryLanguage: 'Tamil',
+            secondaryLanguages: 'English, Hindi',
+            favoriteGenres: 'Melody, Acoustic',
+            favoriteArtists: 'A.R. Rahman',
+            theme: 'dark',
+            discoveryBalance: 'balanced',
+            backgroundPlayback: true,
+            autoplay: true,
+            audioQuality: 'high',
+          });
         }
       } else {
         setUserProfile(null);
@@ -70,8 +90,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, []);
 
+  const clearAuthError = () => {
+    setAuthError(null);
+  };
+
   const signIn = async () => {
-    await loginWithGoogle();
+    setAuthError(null);
+    const result = await loginWithGoogle();
+    if (result.error) {
+      setAuthError(result.error);
+    }
   };
 
   const signOutUser = async () => {
@@ -79,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await logoutUser();
       setUserProfile(null);
       setGuestMode(false);
+      setAuthError(null);
     } catch (error) {
       console.error('Sign-out failed:', error);
       throw error;
@@ -149,6 +178,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userProfile,
         loading,
         guestMode,
+        authError,
+        clearAuthError,
         signIn,
         signOutUser,
         continueAsGuest,

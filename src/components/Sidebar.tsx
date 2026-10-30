@@ -16,7 +16,7 @@ import {
   Settings,
   LogIn,
   LogOut,
-  Radio,
+  Music2,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -27,7 +27,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpenMobile, onCloseMobile }) => {
-  const { user, userProfile, guestMode, signIn, signOutUser, continueAsGuest } = useAuth();
+  const { user, guestMode, signIn, signOutUser, continueAsGuest } = useAuth();
 
   const navItems: Array<{ id: ViewType; label: string; icon: React.FC<{ className?: string }>; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
@@ -61,13 +61,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
       {isOpenMobile && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden animate-in fade-in"
+          className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm lg:hidden animate-in fade-in"
         />
       )}
 
-      {/* Sidebar Container */}
+      {/* Transparent Black & White Minimalist Sidebar */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-[#0a0b12] border-r border-white/5 flex flex-col justify-between p-4 transition-transform duration-300 lg:translate-x-0 ${
+        className={`fixed top-0 bottom-0 left-0 z-40 w-64 bg-black/95 backdrop-blur-2xl border-r border-white/10 flex flex-col justify-between p-4 transition-transform duration-300 lg:translate-x-0 ${
           isOpenMobile ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -77,19 +77,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
             onClick={() => handleItemClick('home')}
             className="flex items-center space-x-3 px-2 py-2 cursor-pointer group"
           >
-            {/* Viora Sound Orbit Symbol */}
-            <div className="relative w-9 h-9 rounded-xl bg-gradient-to-tr from-violet-600 via-indigo-600 to-cyan-400 p-0.5 flex items-center justify-center shadow-lg shadow-violet-900/40 group-hover:scale-105 transition-transform">
-              <div className="w-full h-full bg-[#0a0b12] rounded-[10px] flex items-center justify-center">
-                <span className="text-base font-black tracking-tighter bg-gradient-to-br from-violet-400 to-cyan-300 bg-clip-text text-transparent">
-                  V+
-                </span>
-              </div>
+            <div className="relative w-9 h-9 rounded-xl bg-white text-black p-0.5 flex items-center justify-center shadow-lg shadow-white/10 group-hover:scale-105 transition-transform">
+              <Music2 className="w-5 h-5 text-black" />
             </div>
 
             <div>
               <div className="flex items-center space-x-1">
                 <span className="font-extrabold text-lg tracking-tight text-white font-sans">
-                  Viora<span className="text-violet-400">+</span>Music
+                  Viora<span className="text-zinc-400">+</span>Music
                 </span>
               </div>
               <p className="text-[10px] text-zinc-500 uppercase tracking-widest font-mono">
@@ -112,16 +107,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
                   onClick={() => handleItemClick(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-all ${
                     isActive
-                      ? 'bg-violet-600/20 text-violet-300 font-semibold border border-violet-500/30'
-                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+                      ? 'bg-white/15 text-white font-semibold border border-white/20'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   <div className="flex items-center space-x-3">
-                    <Icon className={`w-4 h-4 ${isActive ? 'text-violet-400' : 'text-zinc-500'}`} />
+                    <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-zinc-500'}`} />
                     <span>{item.label}</span>
                   </div>
                   {item.badge && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-mono font-bold shadow-sm shadow-violet-900/50">
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white text-black font-mono font-bold shadow-sm">
                       {item.badge}
                     </span>
                   )}
@@ -144,11 +139,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
                   onClick={() => handleItemClick(item.id)}
                   className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
                     isActive
-                      ? 'bg-violet-600/20 text-violet-300 font-semibold border border-violet-500/30'
-                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+                      ? 'bg-white/15 text-white font-semibold border border-white/20'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-violet-400' : 'text-zinc-500'}`} />
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-zinc-500'}`} />
                   <span>{item.label}</span>
                 </button>
               );
@@ -169,11 +164,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
                   onClick={() => handleItemClick(item.id)}
                   className={`w-full flex items-center space-x-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
                     isActive
-                      ? 'bg-violet-600/20 text-violet-300 font-semibold border border-violet-500/30'
-                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+                      ? 'bg-white/15 text-white font-semibold border border-white/20'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-violet-400' : 'text-zinc-500'}`} />
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-zinc-500'}`} />
                   <span>{item.label}</span>
                 </button>
               );
@@ -182,14 +177,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
         </div>
 
         {/* User Account / Auth Section at Bottom */}
-        <div className="pt-4 border-t border-white/5">
+        <div className="pt-4 border-t border-white/10">
           {user ? (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-white/[0.03] border border-white/5">
+            <div className="flex items-center justify-between p-2 rounded-xl bg-white/[0.04] border border-white/10">
               <div className="flex items-center space-x-2.5 min-w-0 pr-1">
                 {user.photoURL ? (
                   <img src={user.photoURL} alt="" className="w-8 h-8 rounded-full object-cover" />
                 ) : (
-                  <div className="w-8 h-8 rounded-full bg-violet-600 text-white font-bold flex items-center justify-center text-xs">
+                  <div className="w-8 h-8 rounded-full bg-white text-black font-bold flex items-center justify-center text-xs">
                     {user.displayName?.charAt(0) || user.email?.charAt(0) || 'U'}
                   </div>
                 )}
@@ -203,7 +198,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
               <button
                 onClick={signOutUser}
                 title="Sign out"
-                className="p-1.5 text-zinc-500 hover:text-rose-400 hover:bg-white/5 rounded-lg transition-colors"
+                className="p-1.5 text-zinc-500 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -212,7 +207,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
             <div className="space-y-2">
               <button
                 onClick={signIn}
-                className="w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-violet-900/30 transition-all"
+                className="w-full flex items-center justify-center space-x-2 px-3 py-2.5 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold shadow-md shadow-white/10 transition-all"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Sign In with Google</span>

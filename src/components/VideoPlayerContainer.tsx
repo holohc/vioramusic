@@ -10,16 +10,28 @@ import {
   Tv,
   AlertCircle,
   Loader2,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 export const VideoPlayerContainer: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
+    currentTime,
+    duration,
     playNext,
+    playPrevious,
+    togglePlayPause,
+    seekTo,
     volume,
+    setVolumeLevel,
     isMuted,
+    toggleMute,
     videoContainerState,
     setVideoContainerState,
     resolveAndPlay,
@@ -32,6 +44,7 @@ export const VideoPlayerContainer: React.FC = () => {
   const [hasPlaybackError, setHasPlaybackError] = useState(false);
   const [quickInput, setQuickInput] = useState('');
   const [localResolving, setLocalResolving] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
 
   const isYouTubeTrack = currentTrack?.provider === 'youtube';
 
@@ -69,7 +82,7 @@ export const VideoPlayerContainer: React.FC = () => {
               event.target.setVolume(Math.round(volume * 100));
               if (isMuted) event.target.mute();
 
-              // User Requirement: video quality at default lowest for lightning speed
+              // Video quality at lowest for lightning speed
               if (typeof event.target.setPlaybackQuality === 'function') {
                 event.target.setPlaybackQuality('small');
               }
@@ -86,8 +99,6 @@ export const VideoPlayerContainer: React.FC = () => {
             onError: (event: any) => {
               console.warn('YouTube IFrame Player error code:', event.data);
               setHasPlaybackError(true);
-              // Auto-advance immediately if playback is restricted on embedded player (150/101),
-              // not found (100), or has an invalid ID (2)
               const timer = setTimeout(() => {
                 playNext();
               }, 700);
@@ -133,6 +144,25 @@ export const VideoPlayerContainer: React.FC = () => {
     }
   }, [currentTrack?.providerId, isYouTubeTrack, playerReady]);
 
+  // isPlaying synchronization with YouTube iframe
+  useEffect(() => {
+    if (playerRef.current && playerReady) {
+      try {
+        if (isPlaying) {
+          if (typeof playerRef.current.playVideo === 'function') {
+            playerRef.current.playVideo();
+          }
+        } else {
+          if (typeof playerRef.current.pauseVideo === 'function') {
+            playerRef.current.pauseVideo();
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [isPlaying, playerReady]);
+
   // Volume & mute synchronization
   useEffect(() => {
     if (playerRef.current && playerReady) {
@@ -163,43 +193,50 @@ export const VideoPlayerContainer: React.FC = () => {
     }
   };
 
+  const formatTime = (secs: number) => {
+    if (isNaN(secs) || secs < 0) return '0:00';
+    const mins = Math.floor(secs / 60);
+    const remaining = Math.floor(secs % 60);
+    return `${mins}:${remaining < 10 ? '0' : ''}${remaining}`;
+  };
+
   const isClosed = videoContainerState === 'closed';
   const youtubeWatchUrl = currentTrack ? `https://www.youtube.com/watch?v=${currentTrack.providerId}` : '#';
 
-  // Container styling based on mode:
-  // When 'closed': completely hidden off-screen, audio continues playing uninterrupted!
-  // When 'minimized': sleek small floating box
-  // When 'theater': immersive large player
-  // When 'fullscreen': whole screen viewport
+  // Transparent Black and White Minimalist Container Classes
   const containerClasses = isClosed
     ? 'pointer-events-none opacity-0 invisible fixed -left-[9999px] -top-[9999px] w-1 h-1 overflow-hidden'
     : videoContainerState === 'fullscreen'
     ? 'fixed inset-0 z-50 bg-black flex flex-col'
     : videoContainerState === 'theater'
-    ? 'fixed bottom-24 right-4 sm:right-8 z-40 w-[95vw] sm:w-[680px] lg:w-[780px] h-[52vh] sm:h-[460px] rounded-3xl shadow-2xl border border-violet-500/30 bg-[#0c0d16]/95 backdrop-blur-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200'
-    : 'fixed bottom-24 right-4 sm:right-6 z-40 w-72 sm:w-88 h-44 sm:h-54 rounded-2xl shadow-2xl border border-white/10 bg-[#0c0d16]/95 backdrop-blur-xl flex flex-col overflow-hidden animate-in fade-in duration-150';
+    ? 'fixed bottom-24 right-4 sm:right-8 z-40 w-[95vw] sm:w-[680px] lg:w-[780px] h-[52vh] sm:h-[460px] rounded-3xl shadow-2xl border border-white/15 bg-black/95 backdrop-blur-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200'
+    : 'fixed bottom-24 right-4 sm:right-6 z-40 w-72 sm:w-80 h-44 sm:h-48 rounded-2xl shadow-2xl border border-white/15 bg-black/90 backdrop-blur-2xl flex flex-col overflow-hidden animate-in fade-in duration-150 group';
 
   return (
-    <div className={containerClasses}>
-      {/* Top Bar with Title & Mode Controls */}
-      <div className="flex items-center justify-between px-3.5 py-2 bg-[#080910] border-b border-white/10 text-xs text-zinc-300 flex-shrink-0">
+    <div
+      className={containerClasses}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
+      {/* Top Bar with Minimalist B&W Styling & Mode Controls */}
+      <div className="flex items-center justify-between px-3 py-1.5 bg-black/90 border-b border-white/10 text-xs text-zinc-300 flex-shrink-0">
         <div className="flex items-center space-x-2 truncate pr-2">
-          <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>
-          <span className="font-semibold text-white truncate text-xs sm:text-sm">
-            {currentTrack?.title || 'YouTube Video Container'}
+          <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-white animate-pulse' : 'bg-zinc-500'}`}></span>
+          <span className="font-semibold text-white truncate text-xs">
+            {currentTrack?.title || 'Viora Video Player'}
           </span>
-          <span className="hidden sm:inline-block text-[9px] px-1.5 py-0.5 rounded bg-red-950/80 text-red-400 border border-red-500/30 font-mono">
-            Lowest Quality (Fast)
+          <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-zinc-300 border border-white/10 font-mono">
+            Fast Low-Res
           </span>
         </div>
 
         {/* View Switchers */}
-        <div className="flex items-center space-x-1.5">
+        <div className="flex items-center space-x-1">
           {videoContainerState === 'theater' && (
             <button
               onClick={() => setVideoContainerState('minimized')}
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
-              title="Minimize to floating window"
+              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              title="Minimize to floating dock"
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
@@ -208,7 +245,7 @@ export const VideoPlayerContainer: React.FC = () => {
           {videoContainerState === 'minimized' && (
             <button
               onClick={() => setVideoContainerState('theater')}
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
               title="Expand to Theater View"
             >
               <Tv className="w-3.5 h-3.5" />
@@ -218,7 +255,7 @@ export const VideoPlayerContainer: React.FC = () => {
           {videoContainerState !== 'fullscreen' ? (
             <button
               onClick={() => setVideoContainerState('fullscreen')}
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
               title="Fullscreen"
             >
               <Maximize2 className="w-3.5 h-3.5" />
@@ -226,7 +263,7 @@ export const VideoPlayerContainer: React.FC = () => {
           ) : (
             <button
               onClick={() => setVideoContainerState('theater')}
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
               title="Exit Fullscreen"
             >
               <Minimize2 className="w-3.5 h-3.5" />
@@ -238,7 +275,7 @@ export const VideoPlayerContainer: React.FC = () => {
               href={youtubeWatchUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
               title="Open video on YouTube"
             >
               <ExternalLink className="w-3.5 h-3.5" />
@@ -247,8 +284,8 @@ export const VideoPlayerContainer: React.FC = () => {
 
           <button
             onClick={() => setVideoContainerState('closed')}
-            className="p-1.5 text-zinc-400 hover:text-rose-400 rounded-lg hover:bg-white/10 transition-colors"
-            title="Hide video (keep audio playing in background)"
+            className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+            title="Hide video (audio continues in background)"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -259,7 +296,7 @@ export const VideoPlayerContainer: React.FC = () => {
       {(videoContainerState === 'theater' || videoContainerState === 'fullscreen') && (
         <form
           onSubmit={handleQuickPlay}
-          className="flex items-center px-3 py-1.5 bg-[#0e101c] border-b border-white/5 space-x-2"
+          className="flex items-center px-3 py-1.5 bg-zinc-950 border-b border-white/10 space-x-2"
         >
           <Search className="w-3.5 h-3.5 text-zinc-500" />
           <input
@@ -273,7 +310,7 @@ export const VideoPlayerContainer: React.FC = () => {
           <button
             type="submit"
             disabled={!quickInput.trim() || localResolving || isResolvingVideo}
-            className="flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-semibold shadow transition-all"
+            className="flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-white text-black hover:bg-zinc-200 disabled:opacity-40 text-xs font-semibold shadow transition-all"
           >
             {localResolving || isResolvingVideo ? (
               <>
@@ -283,65 +320,136 @@ export const VideoPlayerContainer: React.FC = () => {
             ) : (
               <>
                 <Sparkles className="w-3 h-3" />
-                <span>Play with Viora AI</span>
+                <span>Play with Viora</span>
               </>
             )}
           </button>
         </form>
       )}
 
-      {/* Video Viewport */}
-      <div className="relative flex-1 bg-black overflow-hidden">
-        {/* Stable unmanaged DOM mount point in isolated absolute layer */}
+      {/* Video Viewport with Fully Controlled VioraMusic Overlay */}
+      <div className="relative flex-1 bg-black overflow-hidden group">
+        {/* Isolated unmanaged DOM mount for YouTube iframe */}
         <div className="absolute inset-0 w-full h-full">
           <div ref={iframeHolderRef} className="w-full h-full" />
         </div>
 
-        {/* Resolving indicator overlay - always in DOM, toggled via CSS to prevent insertBefore collision */}
+        {/* Minimized Viora Hover Controls Overlay - fully controls playback */}
+        {videoContainerState === 'minimized' && (
+          <div
+            className={`absolute inset-0 z-10 bg-black/60 backdrop-blur-[2px] transition-opacity duration-200 flex flex-col justify-between p-2.5 ${
+              isHovered ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            {/* Top track preview */}
+            <div className="flex items-center justify-between text-[11px] text-zinc-300">
+              <span className="truncate max-w-[180px] font-semibold text-white">
+                {currentTrack?.artist || 'Viora Music'}
+              </span>
+              <button
+                onClick={toggleMute}
+                className="p-1 rounded-lg bg-black/60 text-zinc-300 hover:text-white"
+                title={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+
+            {/* Center Viora controls */}
+            <div className="flex items-center justify-center space-x-3">
+              <button
+                onClick={playPrevious}
+                className="w-8 h-8 rounded-full bg-black/70 hover:bg-white/20 text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all"
+                title="Previous track (ArrowLeft)"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+
+              <button
+                onClick={togglePlayPause}
+                className="w-10 h-10 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center shadow-lg active:scale-95 transition-all"
+                title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              >
+                {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
+              </button>
+
+              <button
+                onClick={playNext}
+                className="w-8 h-8 rounded-full bg-black/70 hover:bg-white/20 text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all"
+                title="Next track (ArrowRight)"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Bottom mini scrubber & timestamps */}
+            <div className="space-y-1">
+              <div
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pct = (e.clientX - rect.left) / rect.width;
+                  seekTo(Math.max(0, Math.min(duration, pct * duration)));
+                }}
+                className="w-full h-1.5 bg-white/20 hover:h-2 rounded-full cursor-pointer relative overflow-hidden transition-all"
+              >
+                <div
+                  className="h-full bg-white rounded-full transition-all duration-100"
+                  style={{ width: `${Math.min(100, (currentTime / (duration || 1)) * 100)}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-zinc-400 font-mono">
+                <span>{formatTime(currentTime)}</span>
+                <span>{formatTime(duration)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Resolving indicator overlay */}
         <div
-          className={`absolute inset-0 z-20 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center space-y-3 transition-opacity duration-200 ${
+          className={`absolute inset-0 z-20 bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-4 text-center space-y-2 transition-opacity duration-200 ${
             localResolving || isResolvingVideo ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
-          <div className="w-12 h-12 rounded-2xl bg-violet-600/20 border border-violet-500/40 flex items-center justify-center text-violet-400 animate-pulse">
-            <Sparkles className="w-6 h-6 animate-spin" style={{ animationDuration: '3s' }} />
+          <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white animate-pulse">
+            <Sparkles className="w-5 h-5 animate-spin" style={{ animationDuration: '3s' }} />
           </div>
           <div>
-            <h3 className="text-sm font-bold text-white">Viora Music Intelligence</h3>
-            <p className="text-xs text-zinc-400 mt-1">
-              Searching YouTube and extracting the official video link...
+            <h3 className="text-xs font-bold text-white">Viora Music Intelligence</h3>
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Finding official video and syncing playback...
             </p>
           </div>
         </div>
 
-        {/* Error Fallback Overlay - always in DOM, toggled via CSS to prevent insertBefore collision */}
+        {/* Error Fallback Overlay */}
         <div
-          className={`absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center bg-zinc-950/95 text-zinc-300 text-xs space-y-3 transition-opacity duration-200 ${
+          className={`absolute inset-0 z-10 flex flex-col items-center justify-center p-4 text-center bg-black/95 text-zinc-300 text-xs space-y-2 transition-opacity duration-200 ${
             hasPlaybackError ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
-          <AlertCircle className="w-8 h-8 text-amber-400" />
+          <AlertCircle className="w-6 h-6 text-zinc-400" />
           <div>
-            <p className="font-bold text-white text-sm">Playback Restricted on Embedded Player</p>
-            <p className="text-zinc-400 text-xs mt-1 max-w-sm">
-              Embedded playback is restricted by content owner. Viora is automatically advancing to your next track...
+            <p className="font-bold text-white text-xs">Playback Restricted on Embedded Player</p>
+            <p className="text-zinc-400 text-[11px] mt-0.5 max-w-xs">
+              Advancing automatically to next track...
             </p>
           </div>
           <a
             href={youtubeWatchUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs shadow-lg transition-colors"
+            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition-colors"
           >
             <span>Watch on YouTube</span>
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3 h-3" />
           </a>
         </div>
       </div>
 
       {/* Footer Info for Theater / Fullscreen Mode */}
       {(videoContainerState === 'theater' || videoContainerState === 'fullscreen') && currentTrack && (
-        <div className="px-4 py-2.5 bg-[#080910] border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
+        <div className="px-4 py-2.5 bg-black border-t border-white/10 flex items-center justify-between text-xs text-zinc-400">
           <div className="truncate pr-4">
             <p className="font-medium text-white truncate">{currentTrack.title}</p>
             <p className="text-[11px] text-zinc-400 truncate">
@@ -349,10 +457,10 @@ export const VideoPlayerContainer: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center space-x-2 flex-shrink-0">
-            <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 text-zinc-300 font-mono">
+            <span className="text-[10px] px-2 py-0.5 rounded bg-white/10 text-zinc-200 font-mono">
               {currentTrack.language}
             </span>
-            <span className="text-[10px] px-2 py-0.5 rounded bg-violet-950/60 text-violet-300 font-mono border border-violet-500/20">
+            <span className="text-[10px] px-2 py-0.5 rounded bg-white/10 text-zinc-200 font-mono border border-white/10">
               Low-Bandwidth Video
             </span>
           </div>

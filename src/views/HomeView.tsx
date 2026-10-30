@@ -202,43 +202,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div className="space-y-10 pb-20 max-w-7xl mx-auto">
       {/* Hero Welcome & Viora AI Prompt Box */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#131524] via-[#0d0e17] to-[#090a0f] border border-violet-500/20 p-6 sm:p-10 shadow-2xl">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-violet-600/20 via-cyan-500/10 to-transparent blur-3xl pointer-events-none"></div>
+      <section className="relative overflow-hidden rounded-3xl bg-black/70 backdrop-blur-2xl border border-white/10 p-6 sm:p-10 shadow-2xl">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-white/[0.02] blur-3xl pointer-events-none"></div>
 
         <div className="relative z-10 max-w-2xl space-y-4">
-          <div className="flex items-center space-x-2 text-violet-400 text-xs font-semibold uppercase tracking-wider">
-            <Sparkles className="w-4 h-4" />
+          <div className="flex items-center space-x-2 text-zinc-400 text-xs font-semibold uppercase tracking-wider">
+            <Sparkles className="w-4 h-4 text-white" />
             <span>Viora Intelligence • Acoustic Flow AI</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
             {greeting},{' '}
-            <span className="bg-gradient-to-r from-violet-400 via-indigo-300 to-cyan-300 bg-clip-text text-transparent">
+            <span className="text-white">
               {user?.displayName || userProfile?.displayName || 'Listener'}
             </span>
           </h1>
 
           <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
-            "Find your sound. Let Viora understand." Discover music by era, lyric fragments, composer, singer gender,
-            or current mood with real-time intelligent music exploration.
+            "Find your sound. Let Viora understand." Discover music by era, lyric fragments, composer, or mood with real-time intelligent music exploration.
           </p>
 
           {/* Quick Voice / Text Ask Viora Trigger */}
           <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-3">
             <button
               onClick={() => onNavigate('viora')}
-              className="flex items-center justify-center space-x-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-lg shadow-violet-900/40 active:scale-95 transition-all"
+              className="flex items-center justify-center space-x-2.5 px-6 py-3.5 rounded-2xl bg-white text-black hover:bg-zinc-200 text-sm font-semibold shadow-lg shadow-white/10 active:scale-95 transition-all"
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-4 h-4 text-black" />
               <span>Ask Viora Anything</span>
             </button>
 
             <button
               onClick={onOpenVoiceSearch}
-              className="flex items-center justify-center space-x-2 px-5 py-3.5 rounded-2xl bg-white/[0.05] hover:bg-white/10 text-zinc-200 border border-white/10 text-sm font-medium transition-all"
+              className="flex items-center justify-center space-x-2 px-5 py-3.5 rounded-2xl bg-white/[0.05] hover:bg-white/10 text-white border border-white/10 text-sm font-medium transition-all"
             >
-              <Headphones className="w-4 h-4 text-violet-400" />
+              <Headphones className="w-4 h-4 text-white" />
               <span>Voice Search</span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-zinc-300 font-mono">V</kbd>
             </button>
           </div>
 
@@ -252,7 +252,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   key={i}
                   onClick={() => onTriggerVioraPrompt(prompt)}
-                  className="text-left text-xs px-3 py-1.5 rounded-xl bg-white/[0.03] hover:bg-violet-950/40 hover:text-violet-300 hover:border-violet-500/30 border border-white/5 text-zinc-400 transition-colors"
+                  className="text-left text-xs px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/10 hover:text-white border border-white/10 text-zinc-300 transition-colors"
                 >
                   "{prompt}"
                 </button>
