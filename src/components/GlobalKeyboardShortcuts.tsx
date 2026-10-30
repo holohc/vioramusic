@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { usePlayer } from '../context/PlayerContext';
-import { Volume2, VolumeX, Play, Pause, SkipForward, SkipBack, Mic, Command, X } from 'lucide-react';
+import { Volume2, VolumeX, Play, Pause, SkipForward, SkipBack, Mic, Command, X, Shuffle, Repeat, Repeat1 } from 'lucide-react';
 
 interface GlobalKeyboardShortcutsProps {
   onOpenVoiceSearch: () => void;
@@ -14,6 +14,10 @@ export const GlobalKeyboardShortcuts: React.FC<GlobalKeyboardShortcutsProps> = (
     duration,
     volume,
     isMuted,
+    shuffle,
+    toggleShuffle,
+    repeatMode,
+    cycleRepeatMode,
     togglePlayPause,
     playNext,
     playPrevious,
@@ -157,7 +161,24 @@ export const GlobalKeyboardShortcuts: React.FC<GlobalKeyboardShortcutsProps> = (
         return;
       }
 
-      // 9. Help Modal with '?' (Shift + /)
+      // 9. Shuffle Toggle with 's' or 'S'
+      if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        toggleShuffle();
+        showToast(!shuffle ? 'Shuffle ON' : 'Shuffle OFF', <Shuffle className="w-4 h-4 text-white" />);
+        return;
+      }
+
+      // 10. Repeat Toggle with 'r' or 'R' (Off -> All -> Single 1 -> Off)
+      if ((e.key === 'r' || e.key === 'R') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        cycleRepeatMode();
+        const nextMode = repeatMode === 'off' ? 'Repeat ALL' : repeatMode === 'all' ? 'Repeat 1 (Single)' : 'Repeat OFF';
+        showToast(nextMode, repeatMode === 'all' ? <Repeat1 className="w-4 h-4 text-white" /> : <Repeat className="w-4 h-4 text-white" />);
+        return;
+      }
+
+      // 11. Help Modal with '?' (Shift + /)
       if (e.key === '?' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setShowHelperModal((prev) => !prev);
@@ -174,6 +195,10 @@ export const GlobalKeyboardShortcuts: React.FC<GlobalKeyboardShortcutsProps> = (
     volume,
     isMuted,
     videoContainerState,
+    shuffle,
+    toggleShuffle,
+    repeatMode,
+    cycleRepeatMode,
     togglePlayPause,
     playNext,
     playPrevious,
@@ -269,10 +294,24 @@ export const GlobalKeyboardShortcuts: React.FC<GlobalKeyboardShortcutsProps> = (
                 </kbd>
               </div>
 
-              <div className="flex items-center justify-between py-1.5">
+              <div className="flex items-center justify-between py-1.5 border-b border-white/5">
                 <span className="text-zinc-300">Toggle Video Dock / Theater</span>
                 <kbd className="px-2.5 py-1 rounded-lg bg-white/10 text-white font-mono text-[11px] border border-white/15">
                   T
+                </kbd>
+              </div>
+
+              <div className="flex items-center justify-between py-1.5 border-b border-white/5">
+                <span className="text-zinc-300">Shuffle Tracks (Toggle)</span>
+                <kbd className="px-2.5 py-1 rounded-lg bg-white/10 text-white font-mono text-[11px] border border-white/15">
+                  S
+                </kbd>
+              </div>
+
+              <div className="flex items-center justify-between py-1.5">
+                <span className="text-zinc-300">Repeat Mode (Off / All / Single)</span>
+                <kbd className="px-2.5 py-1 rounded-lg bg-white/10 text-white font-mono text-[11px] border border-white/15">
+                  R
                 </kbd>
               </div>
             </div>

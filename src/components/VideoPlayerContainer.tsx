@@ -14,6 +14,9 @@ import {
   Pause,
   SkipBack,
   SkipForward,
+  Shuffle,
+  Repeat,
+  Repeat1,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -28,6 +31,10 @@ export const VideoPlayerContainer: React.FC = () => {
     playPrevious,
     togglePlayPause,
     seekTo,
+    shuffle,
+    toggleShuffle,
+    repeatMode,
+    cycleRepeatMode,
     volume,
     setVolumeLevel,
     isMuted,
@@ -356,7 +363,20 @@ export const VideoPlayerContainer: React.FC = () => {
             </div>
 
             {/* Center Viora controls */}
-            <div className="flex items-center justify-center space-x-3">
+            <div className="flex items-center justify-center space-x-2.5">
+              {/* Shuffle button */}
+              <button
+                onClick={toggleShuffle}
+                className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+                  shuffle
+                    ? 'bg-white text-black font-bold shadow'
+                    : 'bg-black/70 hover:bg-white/20 text-zinc-400 hover:text-white border border-white/10'
+                }`}
+                title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+              </button>
+
               <button
                 onClick={playPrevious}
                 className="w-8 h-8 rounded-full bg-black/70 hover:bg-white/20 text-white flex items-center justify-center border border-white/10 active:scale-90 transition-all"
@@ -379,6 +399,25 @@ export const VideoPlayerContainer: React.FC = () => {
                 title="Next track (ArrowRight)"
               >
                 <SkipForward className="w-4 h-4" />
+              </button>
+
+              {/* Repeat button */}
+              <button
+                onClick={cycleRepeatMode}
+                className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+                  repeatMode !== 'off'
+                    ? 'bg-white text-black font-bold shadow'
+                    : 'bg-black/70 hover:bg-white/20 text-zinc-400 hover:text-white border border-white/10'
+                }`}
+                title={
+                  repeatMode === 'off'
+                    ? 'Repeat: OFF'
+                    : repeatMode === 'all'
+                    ? 'Repeat: ALL'
+                    : 'Repeat: SINGLE TRACK'
+                }
+              >
+                {repeatMode === 'one' ? <Repeat1 className="w-3.5 h-3.5" /> : <Repeat className="w-3.5 h-3.5" />}
               </button>
             </div>
 

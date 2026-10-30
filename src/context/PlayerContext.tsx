@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { Track } from '../types';
 import { useLibrary } from './LibraryContext';
 import { updateMediaSession, showTrackNotification, requestNotificationPermission } from '../utils/mediaNotifications';
+import { matchCatalogInstantly, extractDirectYouTubeVideoId, directClientYouTubeSearch } from '../utils/directApiFallback';
 
 declare global {
   interface Window {
@@ -73,8 +74,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>('off');
+  const [shuffle, setShuffle] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('viora_shuffle') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>(() => {
+    try {
+      const saved = localStorage.getItem('viora_repeat');
+      if (saved === 'all' || saved === 'one') return saved;
+      return 'off';
+    } catch {
+      return 'off';
+    }
+  });
   const [queue, setQueue] = useState<Track[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -286,14 +301,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
-    pausePlayback();
     playDurationTrackedRef.current = 0;
     setCurrentTime(0);
-
     setCurrentTrack(track);
 
-    // Keep video container hidden by default for smooth background audio playback
-    // Can be toggled on demand from the bottom player bar
+    // Requirement: Immediately open mini video in song automatically by default without lag
+    setVideoContainerState((prevState) => (prevState === 'closed' ? 'minimized' : prevState));
 
     if (newQueue && newQueue.length > 0) {
       setQueue(newQueue);
@@ -303,6 +316,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueue((prev) => [...prev, track]);
       setQueueIndex(queue.length);
     }
+
+    // Optimistic instant playback state
+    setIsPlaying(true);
+    setIsBuffering(false);
 
     if (track.provider === 'licensed_audio' && track.audioUrl) {
       if (audioElementRef.current) {
@@ -317,19 +334,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
       }
     } else {
-      setIsBuffering(true);
       const player = window.__viora_yt_player;
       if (player && typeof player.loadVideoById === 'function') {
         try {
-          player.loadVideoById(track.providerId);
-          // Lowest quality by default to optimize bandwidth & instant loading
-          if (typeof player.setPlaybackQuality === 'function') {
-            player.setPlaybackQuality('small');
+          // Immediately load and play with low-resolution fast buffering
+          player.loadVideoById({
+            videoId: track.providerId,
+            suggestedQuality: 'small',
+          });
+          if (typeof player.playVideo === 'function') {
+            player.playVideo();
           }
-          setIsPlaying(true);
-          setIsBuffering(false);
-        } catch (err) {
-          console.warn('YT loadVideoById error:', err);
+        } catch {
+          try {
+            player.loadVideoById(track.providerId);
+          } catch (err) {
+            console.warn('YT loadVideoById error:', err);
+          }
         }
       }
     }
@@ -403,14 +424,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const toggleShuffle = () => {
-    setShuffle((prev) => !prev);
+    setShuffle((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('viora_shuffle', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
 
   const cycleRepeatMode = () => {
     setRepeatMode((prev) => {
-      if (prev === 'off') return 'all';
-      if (prev === 'all') return 'one';
-      return 'off';
+      const next: 'off' | 'all' | 'one' = prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off';
+      try {
+        localStorage.setItem('viora_repeat', next);
+      } catch {
+        // ignore
+      }
+      return next;
     });
   };
 
@@ -576,19 +609,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       recordPlayEvent(currentTrack, playDurationTrackedRef.current, true);
     }
 
-    if (repeatMode === 'one') {
+    // Repeat Single (One): immediately loop current track from 0
+    if (repeatMode === 'one' && currentTrack) {
       seekTo(0);
       playPlayback();
       return;
     }
 
-    // Check if next song exists in queue
-    if (queue.length > 0 && queueIndex + 1 < queue.length) {
-      playNext();
-    } else {
-      // Autoplay with Gemini taste analyzer
-      autoFetchAndPlayNextRecommendation();
+    // Repeat All or Normal Next
+    if (queue.length > 0) {
+      if (queueIndex + 1 < queue.length || repeatMode === 'all' || shuffle) {
+        playNext();
+        return;
+      }
     }
+
+    // End of queue with repeat off -> Autoplay related recommendations
+    autoFetchAndPlayNextRecommendation();
   };
 
   const playNext = () => {
@@ -597,28 +634,29 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    if (repeatMode === 'one' && currentTrack) {
-      seekTo(0);
-      playPlayback();
-      return;
-    }
+    let nextIdx: number;
 
-    let nextIdx = queueIndex + 1;
     if (shuffle) {
-      nextIdx = Math.floor(Math.random() * queue.length);
+      // Pick random track from queue (different from current if queue > 1)
+      if (queue.length > 1) {
+        const otherIndices = queue.map((_, i) => i).filter((i) => i !== queueIndex);
+        nextIdx = otherIndices[Math.floor(Math.random() * otherIndices.length)];
+      } else {
+        nextIdx = 0;
+      }
+    } else {
+      nextIdx = queueIndex + 1;
     }
 
     if (nextIdx >= queue.length) {
       if (repeatMode === 'all') {
+        // Repeat All: wrap back to start of queue seamlessly
         nextIdx = 0;
-        setQueueIndex(0);
-        const nextTrack = queue[0];
-        if (nextTrack) playTrack(nextTrack);
       } else {
-        // Queue finished -> trigger Gemini autoplay for related songs
+        // End of queue -> trigger Gemini autoplay
         autoFetchAndPlayNextRecommendation();
+        return;
       }
-      return;
     }
 
     setQueueIndex(nextIdx);
@@ -635,10 +673,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     if (queue.length === 0) return;
-    let prevIdx = queueIndex - 1;
-    if (prevIdx < 0) {
-      prevIdx = queue.length - 1;
+
+    let prevIdx: number;
+    if (shuffle) {
+      if (queue.length > 1) {
+        const otherIndices = queue.map((_, i) => i).filter((i) => i !== queueIndex);
+        prevIdx = otherIndices[Math.floor(Math.random() * otherIndices.length)];
+      } else {
+        prevIdx = 0;
+      }
+    } else {
+      prevIdx = queueIndex - 1;
+      if (prevIdx < 0) {
+        if (repeatMode === 'all') {
+          prevIdx = queue.length - 1;
+        } else {
+          prevIdx = 0;
+        }
+      }
     }
+
     setQueueIndex(prevIdx);
     const prevTrack = queue[prevIdx];
     if (prevTrack) {
@@ -710,26 +764,75 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (queue[queueIndex]?.language && queue[queueIndex]?.language !== 'Global' ? queue[queueIndex].language : '') ||
         'Tamil';
 
-      const res = await apiFetch('/api/music/resolve-and-play', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: queryOrUrl,
+      // 1. Instant 0ms Match from local verified catalog (Zero network delay)
+      const instantMatch = matchCatalogInstantly(queryOrUrl, storedRecentLang);
+      if (instantMatch) {
+        playTrack(instantMatch);
+        return instantMatch;
+      }
+
+      // 2. Instant extraction of direct YouTube URL or 11-char Video ID (Zero network delay)
+      const directId = extractDirectYouTubeVideoId(queryOrUrl);
+      if (directId) {
+        const directTrack: Track = {
+          id: `yt-${directId}`,
+          title: queryOrUrl.length < 50 ? queryOrUrl : 'YouTube Track',
+          artist: 'Official Audio',
+          duration: 240,
           language: storedRecentLang,
-          recentLanguage: storedRecentLang,
-        }),
-      });
-      if (!res.ok) {
-        throw new Error('Failed to resolve song with Gemini / YouTube API');
+          genre: 'Soundtrack',
+          moods: ['Melodic'],
+          provider: 'youtube',
+          providerId: directId,
+          coverUrl: `https://img.youtube.com/vi/${directId}/hqdefault.jpg`,
+        };
+        playTrack(directTrack);
+        return directTrack;
       }
-      const data = await res.json();
-      if (data.track) {
-        if (data.track.language && data.track.language !== 'Global' && data.track.language !== 'Music') {
-          localStorage.setItem('viora_recent_language', data.track.language);
+
+      // 3. Fast Server-side resolve with 2-second timeout
+      let resolvedTrack: Track | null = null;
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2200);
+
+        const res = await apiFetch('/api/music/resolve-and-play', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            query: queryOrUrl,
+            language: storedRecentLang,
+            recentLanguage: storedRecentLang,
+          }),
+        });
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.track) {
+            resolvedTrack = data.track;
+          }
         }
-        playTrack(data.track);
-        return data.track;
+      } catch (serverErr) {
+        console.warn('Server resolve timed out or unavailable, using direct in-app API fallback:', serverErr);
       }
+
+      if (resolvedTrack) {
+        if (resolvedTrack.language && resolvedTrack.language !== 'Global' && resolvedTrack.language !== 'Music') {
+          localStorage.setItem('viora_recent_language', resolvedTrack.language);
+        }
+        playTrack(resolvedTrack);
+        return resolvedTrack;
+      }
+
+      // 4. Direct Client-Side YouTube API search (No server required, lag-free)
+      const clientTrack = await directClientYouTubeSearch(queryOrUrl, storedRecentLang);
+      if (clientTrack) {
+        playTrack(clientTrack);
+        return clientTrack;
+      }
+
       return null;
     } catch (err) {
       console.error('resolveAndPlay error:', err);

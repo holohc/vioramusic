@@ -324,22 +324,23 @@ export const FullPlayerModal: React.FC = () => {
 
         {/* Main Buttons */}
         <div className="flex items-center justify-between">
-          {/* Shuffle */}
+          {/* Shuffle Toggle */}
           <button
             onClick={toggleShuffle}
-            className={`p-2 rounded-lg transition-colors ${
-              shuffle ? 'text-violet-400 bg-violet-500/10' : 'text-zinc-500 hover:text-white'
+            className={`relative p-2.5 rounded-xl transition-all ${
+              shuffle ? 'text-white bg-white/20 border border-white/25 shadow-sm' : 'text-zinc-500 hover:text-white hover:bg-white/5'
             }`}
-            title={shuffle ? 'Shuffle on' : 'Shuffle off'}
+            title={shuffle ? 'Shuffle: ON (Playing tracks randomly)' : 'Shuffle: OFF (Click to enable)'}
           >
             <Shuffle className="w-5 h-5" />
+            {shuffle && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />}
           </button>
 
           {/* Previous Track */}
           <button
             onClick={playPrevious}
             className="p-2.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-            title="Previous"
+            title="Previous (ArrowLeft)"
           >
             <SkipBack className="w-6 h-6" />
           </button>
@@ -347,30 +348,41 @@ export const FullPlayerModal: React.FC = () => {
           {/* Play/Pause */}
           <button
             onClick={togglePlayPause}
-            className="w-14 h-14 rounded-full bg-violet-600 hover:bg-violet-500 text-white flex items-center justify-center shadow-xl shadow-violet-900/40 active:scale-95 transition-all"
-            title={isPlaying ? 'Pause' : 'Play'}
+            className="w-14 h-14 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center shadow-xl shadow-white/10 active:scale-95 transition-all"
+            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
           >
-            {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
+            {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
           </button>
 
           {/* Next Track */}
           <button
             onClick={playNext}
             className="p-2.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 active:scale-95 transition-all"
-            title="Next"
+            title="Next (ArrowRight)"
           >
             <SkipForward className="w-6 h-6" />
           </button>
 
-          {/* Repeat */}
+          {/* Repeat Toggle (Off -> All -> Single 1 -> Off) */}
           <button
             onClick={cycleRepeatMode}
-            className={`p-2 rounded-lg transition-colors ${
-              repeatMode !== 'off' ? 'text-violet-400 bg-violet-500/10' : 'text-zinc-500 hover:text-white'
+            className={`relative p-2.5 rounded-xl transition-all flex items-center space-x-1 ${
+              repeatMode !== 'off' ? 'text-white bg-white/20 border border-white/25 shadow-sm' : 'text-zinc-500 hover:text-white hover:bg-white/5'
             }`}
-            title={`Repeat: ${repeatMode}`}
+            title={
+              repeatMode === 'off'
+                ? 'Repeat: OFF (Click for Repeat All)'
+                : repeatMode === 'all'
+                ? 'Repeat: ALL QUEUE (Click for Repeat Single)'
+                : 'Repeat: SINGLE TRACK (Click to turn off)'
+            }
           >
             {repeatMode === 'one' ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
+            {repeatMode !== 'off' && (
+              <span className="text-[10px] font-mono font-bold leading-none px-1.5 py-0.5 rounded bg-white text-black">
+                {repeatMode === 'one' ? '1' : 'ALL'}
+              </span>
+            )}
           </button>
         </div>
 

@@ -121,14 +121,20 @@ export const PlayerBar: React.FC = () => {
         {/* Center: Playback Controls & Time Indicator */}
         <div className="flex flex-col items-center">
           <div className="flex items-center space-x-2 sm:space-x-4">
+            {/* Shuffle Toggle */}
             <button
               onClick={toggleShuffle}
-              className={`hidden sm:inline-block p-1.5 rounded-lg transition-colors ${
-                shuffle ? 'text-white bg-white/15' : 'text-zinc-500 hover:text-white'
+              className={`relative p-2 rounded-xl transition-all ${
+                shuffle
+                  ? 'text-white bg-white/20 border border-white/25 shadow-sm'
+                  : 'text-zinc-500 hover:text-white hover:bg-white/5'
               }`}
-              title="Shuffle"
+              title={shuffle ? 'Shuffle: ON (Playing tracks randomly)' : 'Shuffle: OFF (Click to enable)'}
             >
               <Shuffle className="w-4 h-4" />
+              {shuffle && (
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />
+              )}
             </button>
 
             <button
@@ -161,14 +167,28 @@ export const PlayerBar: React.FC = () => {
               )}
             </button>
 
+            {/* Repeat Toggle (Off -> All -> Single 1 -> Off) */}
             <button
               onClick={cycleRepeatMode}
-              className={`hidden sm:inline-block p-1.5 rounded-lg transition-colors ${
-                repeatMode !== 'off' ? 'text-white bg-white/15' : 'text-zinc-500 hover:text-white'
+              className={`relative p-2 rounded-xl transition-all flex items-center space-x-1 ${
+                repeatMode !== 'off'
+                  ? 'text-white bg-white/20 border border-white/25 shadow-sm'
+                  : 'text-zinc-500 hover:text-white hover:bg-white/5'
               }`}
-              title={`Repeat: ${repeatMode}`}
+              title={
+                repeatMode === 'off'
+                  ? 'Repeat: OFF (Click for Repeat All)'
+                  : repeatMode === 'all'
+                  ? 'Repeat: ALL QUEUE (Click for Repeat Single)'
+                  : 'Repeat: SINGLE TRACK (Click to turn off)'
+              }
             >
               {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+              {repeatMode !== 'off' && (
+                <span className="text-[9px] font-mono font-bold leading-none px-1 py-0.5 rounded bg-white text-black">
+                  {repeatMode === 'one' ? '1' : 'ALL'}
+                </span>
+              )}
             </button>
           </div>
 
