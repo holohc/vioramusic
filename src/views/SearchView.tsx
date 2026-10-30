@@ -5,6 +5,7 @@ import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { TrackCard } from '../components/TrackCard';
 import { TrackItem } from '../components/TrackItem';
+import { VERIFIED_CATALOG } from '../../server/musicCatalog';
 import {
   Search,
   Mic,
@@ -16,10 +17,10 @@ import {
   Sparkles,
   Play,
   Loader2,
-  Tv,
   Flame,
   Globe,
-  Radio,
+  Music2,
+  TrendingUp,
 } from 'lucide-react';
 
 interface SearchViewProps {
@@ -39,7 +40,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const { resolveAndPlay, isResolvingVideo, playTrack } = usePlayer();
 
   const [query, setQuery] = useState(initialQuery);
-  const [results, setResults] = useState<Track[]>([]);
+  const [results, setResults] = useState<Track[]>(() => VERIFIED_CATALOG.slice(0, 20));
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [instantResolving, setInstantResolving] = useState(false);
@@ -57,7 +58,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     });
   }, [userLanguages, mostPlayedLanguages]);
 
-  // Active language tab when query is empty: 'all_popular' | prioritized language 0 | 1 | 2 | 3
+  // Active language tab when query is empty: 'all_popular' | prioritized language
   const [activeBrowseTab, setActiveBrowseTab] = useState<string>('all_popular');
 
   // Filters
@@ -83,16 +84,51 @@ export const SearchView: React.FC<SearchViewProps> = ({
   }, [query, languageFilter, genreFilter, versionType, activeBrowseTab]);
 
   const performSearch = async (searchTerm: string) => {
+    const cleanSearch = searchTerm.trim().toLowerCase();
+
+    // 1. Instant local catalog filter so music list displays with 0ms lag
+    let localMatches = VERIFIED_CATALOG;
+    if (cleanSearch) {
+      localMatches = VERIFIED_CATALOG.filter(
+        (t) =>
+          t.title.toLowerCase().includes(cleanSearch) ||
+          t.artist.toLowerCase().includes(cleanSearch) ||
+          t.album?.toLowerCase().includes(cleanSearch) ||
+          t.language.toLowerCase().includes(cleanSearch) ||
+          t.genre.toLowerCase().includes(cleanSearch)
+      );
+    } else if (activeBrowseTab !== 'all_popular') {
+      localMatches = VERIFIED_CATALOG.filter(
+        (t) => t.language.toLowerCase() === activeBrowseTab.toLowerCase()
+      );
+    }
+
+    if (languageFilter !== 'All') {
+      localMatches = localMatches.filter(
+        (t) => t.language.toLowerCase() === languageFilter.toLowerCase()
+      );
+    }
+    if (genreFilter !== 'All') {
+      localMatches = localMatches.filter((t) =>
+        t.genre.toLowerCase().includes(genreFilter.toLowerCase())
+      );
+    }
+    if (versionType !== 'all') {
+      localMatches = localMatches.filter((t) => t.versionType === versionType);
+    }
+
+    if (localMatches.length > 0) {
+      setResults(localMatches);
+    }
+
+    // 2. Fetch serverless search API in background for additional dynamic streams
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (searchTerm.trim()) {
-        params.set('q', searchTerm.trim());
-      } else {
-        // When empty query, filter by the active browse tab:
-        if (activeBrowseTab !== 'all_popular') {
-          params.set('language', activeBrowseTab);
-        }
+      if (cleanSearch) {
+        params.set('q', cleanSearch);
+      } else if (activeBrowseTab !== 'all_popular') {
+        params.set('language', activeBrowseTab);
       }
 
       if (languageFilter !== 'All') params.set('language', languageFilter);
@@ -104,20 +140,31 @@ export const SearchView: React.FC<SearchViewProps> = ({
         const data = await res.json();
         const rawTracks: Track[] = data.tracks || [];
         const seen = new Set<string>();
-        const deduped: Track[] = [];
+        const combined: Track[] = [];
+
+        // Prioritize dynamic server hits then catalog tracks
         for (const t of rawTracks) {
           if (!seen.has(t.id)) {
             seen.add(t.id);
-            deduped.push(t);
+            combined.push(t);
           }
         }
-        setResults(deduped);
-        if (searchTerm.trim()) {
+        for (const t of localMatches) {
+          if (!seen.has(t.id)) {
+            seen.add(t.id);
+            combined.push(t);
+          }
+        }
+
+        if (combined.length > 0) {
+          setResults(combined);
+        }
+        if (cleanSearch) {
           addRecentSearch(searchTerm.trim(), 'Music Search');
         }
       }
     } catch (e) {
-      console.warn('Search request error:', e);
+      console.warn('Search API request error (fallback applied):', e);
     } finally {
       setLoading(false);
     }
@@ -141,17 +188,17 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const isBrowsingEmpty = !query.trim();
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-28">
-      {/* Search Header */}
+    <div className="space-y-6 max-w-7xl mx-auto pb-8">
+      {/* Search Header - Transparent B&W Minimalism */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center space-x-2.5">
-          <span>Search & Instant Play</span>
-          <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-mono font-medium">
-            Viora Sound Search
+          <span>Search & Music List</span>
+          <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-white/10 text-white border border-white/20 font-mono font-medium">
+            Zero-Lag Play
           </span>
         </h1>
         <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-          Give any song title or link. Viora extracts and plays instantly with audio in the background and video on demand.
+          Explore curated music lists, search any song across all languages, and play instantly in background.
         </p>
       </div>
 
@@ -161,14 +208,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
           e.preventDefault();
           handleInstantPlay();
         }}
-        className="relative flex items-center rounded-2xl bg-[#0f111a] border border-white/10 focus-within:border-violet-500/50 shadow-2xl transition-all p-2"
+        className="relative flex items-center rounded-2xl bg-[#0a0a0c]/90 backdrop-blur-2xl border border-white/15 focus-within:border-white/50 shadow-2xl transition-all p-2"
       >
         <Search className="w-5 h-5 text-zinc-400 ml-3 mr-2 flex-shrink-0" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Enter any song title (e.g. Kannazhaga, Munbe Vaa, Kesariya, Shape of You) or paste YouTube link..."
+          placeholder="Search any song title (e.g. Kannazhaga, Munbe Vaa, Kesariya, Shape of You) or paste YouTube link..."
           className="flex-1 bg-transparent py-2.5 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none"
         />
 
@@ -176,7 +223,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <button
             type="button"
             onClick={() => setQuery('')}
-            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-colors mr-1"
+            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors mr-1"
           >
             <X className="w-4 h-4" />
           </button>
@@ -185,38 +232,38 @@ export const SearchView: React.FC<SearchViewProps> = ({
         <button
           type="button"
           onClick={onOpenVoiceSearch}
-          className="p-2.5 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 text-violet-300 border border-violet-500/30 transition-colors mr-1"
+          className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors mr-1"
           title="Voice Search"
         >
           <Mic className="w-4 h-4" />
         </button>
 
-        {/* Instant Play with Gemini Button */}
+        {/* Instant Play Button */}
         <button
           type="submit"
           disabled={!query.trim() || instantResolving || isResolvingVideo}
-          className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-red-600 via-violet-600 to-indigo-600 hover:from-red-500 hover:to-indigo-500 disabled:opacity-40 text-white text-xs font-semibold shadow-lg shadow-violet-900/30 transition-all flex-shrink-0"
+          className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 text-black text-xs font-semibold shadow-lg transition-all flex-shrink-0"
         >
           {instantResolving || isResolvingVideo ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
               <span className="hidden sm:inline">Playing...</span>
             </>
           ) : (
             <>
               <Sparkles className="w-3.5 h-3.5" />
               <Play className="w-3 h-3 fill-current ml-0.5" />
-              <span className="hidden sm:inline">Play Instantly</span>
+              <span className="hidden sm:inline">Play Now</span>
             </>
           )}
         </button>
 
-        <div className="hidden sm:flex items-center space-x-1 pl-2 border-l border-white/5 ml-1">
+        <div className="hidden sm:flex items-center space-x-1 pl-2 border-l border-white/10 ml-1">
           <button
             type="button"
             onClick={() => setViewMode('list')}
             className={`p-2 rounded-xl transition-colors ${
-              viewMode === 'list' ? 'bg-white/10 text-white' : 'text-zinc-500 hover:text-white'
+              viewMode === 'list' ? 'bg-white/15 text-white' : 'text-zinc-500 hover:text-white'
             }`}
           >
             <List className="w-4 h-4" />
@@ -225,7 +272,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             type="button"
             onClick={() => setViewMode('grid')}
             className={`p-2 rounded-xl transition-colors ${
-              viewMode === 'grid' ? 'bg-white/10 text-white' : 'text-zinc-500 hover:text-white'
+              viewMode === 'grid' ? 'bg-white/15 text-white' : 'text-zinc-500 hover:text-white'
             }`}
           >
             <Grid className="w-4 h-4" />
@@ -233,16 +280,16 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       </form>
 
-      {/* USER REQUIREMENT: Every language popular song show first, then user's 4 chosen languages */}
+      {/* Language Categories & Quick Playlists */}
       {isBrowsingEmpty && (
         <div className="space-y-3 pt-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center space-x-1.5">
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
-              <span>Explore Sound Collections:</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center space-x-1.5">
+              <Flame className="w-3.5 h-3.5 text-white" />
+              <span>Explore Music Catalog:</span>
             </span>
             <span className="text-[11px] text-zinc-500">
-              Showing popular songs across all languages first
+              Popular across all languages first
             </span>
           </div>
 
@@ -253,29 +300,41 @@ export const SearchView: React.FC<SearchViewProps> = ({
               onClick={() => setActiveBrowseTab('all_popular')}
               className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
                 activeBrowseTab === 'all_popular'
-                  ? 'bg-gradient-to-r from-amber-500/20 to-violet-500/20 border-amber-500/40 text-amber-300 shadow-md'
-                  : 'bg-white/[0.03] border-white/5 text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                  ? 'bg-white text-black border-white shadow-md'
+                  : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.08]'
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
               <span>Popular Across All Languages</span>
             </button>
 
-            {/* Then User's Chosen Languages (Prioritizing Highly Played First) */}
+            {/* Then User's Chosen Languages */}
             {prioritizedLanguages.map((lang, idx) => (
               <button
                 key={lang}
                 onClick={() => setActiveBrowseTab(lang)}
                 className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
                   activeBrowseTab === lang
-                    ? 'bg-violet-600/30 border-violet-500 text-white shadow-md'
-                    : 'bg-white/[0.03] border-white/5 text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                    ? 'bg-white text-black border-white shadow-md'
+                    : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                 }`}
               >
-                {idx === 0 && <Flame className="w-3 h-3 text-amber-400" />}
+                {idx === 0 && <TrendingUp className="w-3 h-3 text-amber-400" />}
                 <span>{lang} Hits</span>
               </button>
             ))}
+
+            <button
+              onClick={() => setActiveBrowseTab('Lo-Fi')}
+              className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+                activeBrowseTab === 'Lo-Fi'
+                  ? 'bg-white text-black border-white shadow-md'
+                  : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+              }`}
+            >
+              <Music2 className="w-3.5 h-3.5" />
+              <span>Lo-Fi Chill</span>
+            </button>
           </div>
         </div>
       )}
@@ -283,8 +342,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
       {/* Quick Search Chips */}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <span className="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold mr-1 flex items-center space-x-1">
-          <Tv className="w-3 h-3 text-red-400" />
-          <span>Quick Hits:</span>
+          <TrendingUp className="w-3 h-3 text-white" />
+          <span>Quick Play:</span>
         </span>
         {[
           'Kannazhaga',
@@ -292,9 +351,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
           'Kesariya',
           'Hukum Thalaivar',
           'Blinding Lights',
+          'Arabic Kuthu',
           'Clair de Lune',
           'lofi hip hop radio',
-          'Starboy',
         ].map((song) => (
           <button
             key={song}
@@ -303,9 +362,9 @@ export const SearchView: React.FC<SearchViewProps> = ({
               setQuery(song);
               handleInstantPlay(song);
             }}
-            className="text-xs px-3 py-1 rounded-xl bg-white/[0.04] hover:bg-red-950/40 hover:text-red-300 hover:border-red-500/30 border border-white/5 text-zinc-300 transition-colors flex items-center space-x-1"
+            className="text-xs px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/15 hover:text-white border border-white/10 text-zinc-300 transition-colors flex items-center space-x-1"
           >
-            <Play className="w-2.5 h-2.5 fill-current text-red-400" />
+            <Play className="w-2.5 h-2.5 fill-current text-white" />
             <span>{song}</span>
           </button>
         ))}
@@ -314,14 +373,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
       {/* Filter Row */}
       <div className="flex flex-wrap gap-2 items-center text-xs pt-1">
         <div className="flex items-center space-x-1.5 text-zinc-400 mr-2">
-          <Filter className="w-3.5 h-3.5 text-violet-400" />
+          <Filter className="w-3.5 h-3.5 text-zinc-300" />
           <span className="font-semibold uppercase text-[10px] tracking-wider">Filter By:</span>
         </div>
 
         <select
           value={languageFilter}
           onChange={(e) => setLanguageFilter(e.target.value)}
-          className="bg-[#12141e] border border-white/10 rounded-xl px-3 py-1.5 text-zinc-200 outline-none hover:border-violet-500/40 cursor-pointer"
+          aria-label="Filter by Language"
+          className="bg-[#0e0f14] border border-white/10 rounded-xl px-3 py-1.5 text-zinc-200 outline-none hover:border-white/30 cursor-pointer"
         >
           <option value="All">All Languages</option>
           {userLanguages.map((l) => (
@@ -340,7 +400,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
         <select
           value={genreFilter}
           onChange={(e) => setGenreFilter(e.target.value)}
-          className="bg-[#12141e] border border-white/10 rounded-xl px-3 py-1.5 text-zinc-200 outline-none hover:border-violet-500/40 cursor-pointer"
+          aria-label="Filter by Genre"
+          className="bg-[#0e0f14] border border-white/10 rounded-xl px-3 py-1.5 text-zinc-200 outline-none hover:border-white/30 cursor-pointer"
         >
           <option value="All">All Genres</option>
           <option value="Melody">Melody & Film</option>
@@ -354,7 +415,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
         <select
           value={versionType}
           onChange={(e) => setVersionType(e.target.value)}
-          className="bg-[#12141e] border border-white/10 rounded-xl px-3 py-1.5 text-zinc-200 outline-none hover:border-violet-500/40 cursor-pointer"
+          aria-label="Filter by Version Type"
+          className="bg-[#0e0f14] border border-white/10 rounded-xl px-3 py-1.5 text-zinc-200 outline-none hover:border-white/30 cursor-pointer"
         >
           <option value="all">All Versions</option>
           <option value="original">Original Master</option>
@@ -369,12 +431,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <div className="flex items-center space-x-1.5">
-              <History className="w-3.5 h-3.5 text-violet-400" />
+              <History className="w-3.5 h-3.5 text-zinc-300" />
               <span className="font-semibold uppercase text-[10px] tracking-wider">Recent Searches</span>
             </div>
             <button
               onClick={clearRecentSearches}
-              className="text-[11px] text-zinc-500 hover:text-rose-400 underline"
+              className="text-[11px] text-zinc-500 hover:text-white underline"
             >
               Clear History
             </button>
@@ -387,7 +449,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   setQuery(s.query);
                   handleInstantPlay(s.query);
                 }}
-                className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-violet-950/40 hover:text-violet-300 border border-white/5 text-zinc-300 text-xs transition-colors"
+                className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/15 hover:text-white border border-white/10 text-zinc-300 text-xs transition-colors"
               >
                 {s.query}
               </button>
@@ -396,27 +458,28 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       )}
 
-      {/* Playable Track List Section */}
+      {/* Music List Section - Organized, High-Speed & Playable */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between text-xs text-zinc-400">
-          <span>
-            {loading ? (
-              'Searching tracks with Gemini & YouTube...'
-            ) : (
-              `Found ${results.length} playable track${results.length === 1 ? '' : 's'}`
-            )}
-          </span>
-          <span className="text-[11px] text-zinc-500">
-            Click any song to play immediately in Viora+Music
+          <div className="flex items-center space-x-2">
+            <Music2 className="w-4 h-4 text-white" />
+            <span className="font-semibold text-white">
+              {query.trim()
+                ? `Results for "${query.trim()}"`
+                : activeBrowseTab === 'all_popular'
+                ? 'Popular Across All Languages'
+                : `${activeBrowseTab} Hits & Featured Songs`}
+            </span>
+            <span className="text-zinc-500 font-mono text-[11px]">
+              ({results.length} songs)
+            </span>
+          </div>
+          <span className="text-[11px] text-zinc-500 hidden sm:inline">
+            Click any track to play instantly
           </span>
         </div>
 
-        {loading ? (
-          <div className="py-20 text-center space-y-3">
-            <span className="inline-block w-8 h-8 border-2 border-violet-500 border-t-transparent rounded-full animate-spin"></span>
-            <p className="text-xs text-zinc-400">Querying audio streams and YouTube embeddable tracks...</p>
-          </div>
-        ) : results.length > 0 ? (
+        {results.length > 0 ? (
           viewMode === 'list' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {results.map((track, i) => (
@@ -432,22 +495,27 @@ export const SearchView: React.FC<SearchViewProps> = ({
               ))}
             </div>
           )
+        ) : loading ? (
+          <div className="py-20 text-center space-y-3">
+            <span className="inline-block w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+            <p className="text-xs text-zinc-400">Loading music list...</p>
+          </div>
         ) : (
-          <div className="py-16 text-center space-y-4 rounded-3xl bg-[#0e1019] border border-white/5 p-8 max-w-lg mx-auto">
-            <Sparkles className="w-10 h-10 text-violet-400 mx-auto animate-pulse" />
+          <div className="py-16 text-center space-y-4 rounded-3xl bg-[#0a0a0c] border border-white/10 p-8 max-w-lg mx-auto">
+            <Sparkles className="w-10 h-10 text-white mx-auto animate-pulse" />
             <div>
-              <h3 className="text-base font-bold text-white">Find Any Song with Gemini</h3>
+              <h3 className="text-base font-bold text-white">Find Any Song</h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Enter any song title or artist name above, and Gemini will find it online and play it immediately in Viora+Music!
+                Enter any song title or artist above to play immediately in Viora+Music!
               </p>
             </div>
             {query.trim() && (
               <button
                 onClick={() => handleInstantPlay(query)}
                 disabled={instantResolving}
-                className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-violet-600 hover:from-red-500 hover:to-violet-500 text-white text-xs font-semibold shadow-lg shadow-violet-900/40 transition-colors"
+                className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold shadow-lg transition-colors"
               >
-                <span>Extract & Play "{query}"</span>
+                <span>Play "{query}"</span>
               </button>
             )}
           </div>

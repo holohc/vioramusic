@@ -111,6 +111,22 @@ service cloud.firestore {
         && (!('timestamp' in data) || data.timestamp is timestamp);
     }
 
+    // Schema Validation Blueprint: DeviceSession
+    function isValidDeviceSession(data, deviceId) {
+      return data.keys().hasAll(['id', 'deviceName', 'lastPlayedTitle'])
+        && data.keys().hasOnly(['id', 'deviceName', 'lastPlayedTrackId', 'lastPlayedTitle', 'lastPlayedArtist', 'lastPlayedCoverUrl', 'lastPlayedProviderId', 'lastPlayedLanguage', 'playbackPosition', 'updatedAt'])
+        && data.id == deviceId
+        && data.deviceName is string && data.deviceName.size() > 0 && data.deviceName.size() <= 100
+        && (!('lastPlayedTrackId' in data) || (data.lastPlayedTrackId is string && data.lastPlayedTrackId.size() <= 128))
+        && data.lastPlayedTitle is string && data.lastPlayedTitle.size() <= 200
+        && (!('lastPlayedArtist' in data) || (data.lastPlayedArtist is string && data.lastPlayedArtist.size() <= 200))
+        && (!('lastPlayedCoverUrl' in data) || (data.lastPlayedCoverUrl is string && data.lastPlayedCoverUrl.size() <= 1024))
+        && (!('lastPlayedProviderId' in data) || (data.lastPlayedProviderId is string && data.lastPlayedProviderId.size() <= 128))
+        && (!('lastPlayedLanguage' in data) || (data.lastPlayedLanguage is string && data.lastPlayedLanguage.size() <= 50))
+        && (!('playbackPosition' in data) || (data.playbackPosition is number && data.playbackPosition >= 0))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // Match Rules for Users and Subcollections
     match /users/{uid} {
       allow get: if isOwner(uid);
@@ -155,6 +171,16 @@ service cloud.firestore {
         allow list: if isOwner(uid);
         allow create: if isOwner(uid) && isValidId(searchId) && isValidRecentSearch(incoming(), searchId);
         allow update: if isOwner(uid) && isValidId(searchId) && isValidRecentSearch(incoming(), searchId)
+                      && incoming().id == existing().id;
+        allow delete: if isOwner(uid);
+      }
+
+      // Subcollection: DeviceSessions (Remembered Song per Device)
+      match /deviceSessions/{deviceId} {
+        allow get: if isOwner(uid);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(deviceId) && isValidDeviceSession(incoming(), deviceId);
+        allow update: if isOwner(uid) && isValidId(deviceId) && isValidDeviceSession(incoming(), deviceId)
                       && incoming().id == existing().id;
         allow delete: if isOwner(uid);
       }

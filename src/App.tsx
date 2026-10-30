@@ -11,6 +11,7 @@ import { VideoPlayerContainer } from './components/VideoPlayerContainer';
 import { VoiceSearchModal } from './components/VoiceSearchModal';
 import { LanguageOnboardingModal } from './components/LanguageOnboardingModal';
 import { GlobalKeyboardShortcuts } from './components/GlobalKeyboardShortcuts';
+import { MobileBottomNav } from './components/MobileBottomNav';
 
 // Views
 import { HomeView } from './views/HomeView';
@@ -115,7 +116,7 @@ function AppContent() {
         />
 
         {/* View Router */}
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-8 pb-44 sm:pb-36 lg:pb-28 max-w-7xl w-full mx-auto">
           {currentView === 'home' && (
             <HomeView
               onNavigate={(view) => setCurrentView(view)}
@@ -176,6 +177,9 @@ function AppContent() {
 
       {/* Persistent Bottom Player Bar with AudioSeekBar & VisualEqualizer */}
       <PlayerBar />
+
+      {/* Dedicated Mobile Bottom Navigation (Convenient 1-tap navigation for mobile screens) */}
+      <MobileBottomNav currentView={currentView} onNavigate={(view) => setCurrentView(view)} />
 
       {/* Interactive Video Player Container (Hidden by default, plays audio smoothly) */}
       <VideoPlayerContainer />

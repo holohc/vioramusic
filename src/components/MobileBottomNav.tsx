@@ -1,0 +1,93 @@
+import React from 'react';
+import { ViewType } from '../types';
+import { Home, Search, Sparkles, Library, Compass } from 'lucide-react';
+
+interface MobileBottomNavProps {
+  currentView: ViewType;
+  onNavigate: (view: ViewType) => void;
+}
+
+export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentView, onNavigate }) => {
+  const navItems = [
+    {
+      id: 'home' as ViewType,
+      label: 'Home',
+      icon: Home,
+    },
+    {
+      id: 'search' as ViewType,
+      label: 'Search',
+      icon: Search,
+    },
+    {
+      id: 'viora' as ViewType,
+      label: 'Ask Viora',
+      icon: Sparkles,
+      highlight: true,
+    },
+    {
+      id: 'library' as ViewType,
+      label: 'Library',
+      icon: Library,
+    },
+    {
+      id: 'moods' as ViewType,
+      label: 'Moods',
+      icon: Compass,
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Mobile Navigation"
+      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#050507]/95 backdrop-blur-2xl border-t border-white/10 px-2 pt-2 pb-safe"
+      style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}
+    >
+      <div className="flex items-center justify-around max-w-lg mx-auto">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            currentView === item.id ||
+            (item.id === 'library' &&
+              (currentView === 'playlists' ||
+                currentView === 'recently_played' ||
+                currentView === 'most_played' ||
+                currentView === 'favorites'));
+
+          return (
+            <button
+              key={item.id}
+              onClick={() => onNavigate(item.id)}
+              className={`flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all relative ${
+                isActive
+                  ? 'text-white'
+                  : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              <div className="relative">
+                <Icon
+                  className={`w-5 h-5 transition-transform ${
+                    isActive ? 'scale-110 text-white' : ''
+                  }`}
+                />
+                {item.highlight && (
+                  <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-violet-400 ring-2 ring-black animate-pulse" />
+                )}
+              </div>
+              <span
+                className={`text-[10px] mt-1 tracking-tight truncate max-w-[64px] ${
+                  isActive ? 'font-semibold text-white' : 'font-normal'
+                }`}
+              >
+                {item.label}
+              </span>
+              {isActive && (
+                <span className="absolute bottom-0 w-6 h-0.5 bg-white rounded-full" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+};

@@ -51,8 +51,8 @@ export const PlayerBar: React.FC = () => {
 
   if (!currentTrack) {
     return (
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/85 backdrop-blur-2xl border-t border-white/10 py-3 px-4 text-center">
-        <p className="text-xs text-zinc-400">
+      <div className="fixed bottom-[56px] lg:bottom-0 left-0 right-0 z-40 bg-black/90 backdrop-blur-2xl border-t border-white/10 py-2.5 px-4 text-center">
+        <p className="text-[11px] text-zinc-400">
           Select any track, search any song title, or press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[10px]">V</kbd> for voice search.
         </p>
       </div>
@@ -62,7 +62,7 @@ export const PlayerBar: React.FC = () => {
   const isFav = isFavorite(currentTrack.id.replace(/[^a-zA-Z0-9_-]/g, '_'));
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 bg-black/90 backdrop-blur-2xl border-t border-white/10 shadow-2xl transition-all">
+    <div className="fixed bottom-[56px] lg:bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-2xl border-t border-white/10 shadow-2xl transition-all">
       {/* Accurate Scrubber with Smooth Dragging */}
       <AudioSeekBar
         currentTime={currentTime}

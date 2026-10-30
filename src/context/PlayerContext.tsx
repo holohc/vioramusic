@@ -4,6 +4,8 @@ import { Track } from '../types';
 import { useLibrary } from './LibraryContext';
 import { updateMediaSession, showTrackNotification, requestNotificationPermission } from '../utils/mediaNotifications';
 import { matchCatalogInstantly, extractDirectYouTubeVideoId, directClientYouTubeSearch } from '../utils/directApiFallback';
+import { saveDevicePlaybackSession, loadDevicePlaybackSession } from '../utils/deviceManager';
+import { VERIFIED_CATALOG } from '../../server/musicCatalog';
 
 declare global {
   interface Window {
@@ -112,12 +114,92 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
+  const silentKeepAliveRef = useRef<HTMLAudioElement | null>(null);
+  const lastDeviceSyncRef = useRef<number>(0);
   const playDurationTrackedRef = useRef<number>(0);
   const lastPlayEventLoggedRef = useRef<string | null>(null);
   const isFetchingAutoplayRef = useRef<boolean>(false);
 
   const playbackMode: 'youtube' | 'licensed_audio' =
     currentTrack?.provider === 'licensed_audio' ? 'licensed_audio' : 'youtube';
+
+  // Restore remembered song and position on this specific device from Firebase / local storage
+  useEffect(() => {
+    let isMounted = true;
+    loadDevicePlaybackSession()
+      .then((session) => {
+        if (!isMounted || !session) return;
+        setCurrentTrack((prev) => {
+          if (prev) return prev;
+          const matched = VERIFIED_CATALOG.find((t) => t.id === session.lastPlayedTrackId);
+          if (matched) {
+            setQueue([matched]);
+            setQueueIndex(0);
+            if (session.playbackPosition > 0) setCurrentTime(session.playbackPosition);
+            return matched;
+          } else if (session.lastPlayedProviderId) {
+            const restored: Track = {
+              id: session.lastPlayedTrackId,
+              title: session.lastPlayedTitle,
+              artist: session.lastPlayedArtist,
+              coverUrl: session.lastPlayedCoverUrl,
+              language: session.lastPlayedLanguage,
+              genre: 'Music',
+              moods: ['Device History'],
+              duration: 240,
+              provider: 'youtube',
+              providerId: session.lastPlayedProviderId,
+            };
+            setQueue([restored]);
+            setQueueIndex(0);
+            if (session.playbackPosition > 0) setCurrentTime(session.playbackPosition);
+            return restored;
+          }
+          return null;
+        });
+      })
+      .catch((err) => console.warn('Could not restore device session:', err));
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Sync current playing song and position to Firebase Firestore on device name
+  useEffect(() => {
+    if (!currentTrack) return;
+    const now = Date.now();
+    if (now - lastDeviceSyncRef.current > 4000 || !isPlaying) {
+      lastDeviceSyncRef.current = now;
+      saveDevicePlaybackSession(currentTrack, currentTime).catch(() => {});
+    }
+  }, [currentTrack, currentTime, isPlaying]);
+
+  // Background Audio Keep-Alive for mobile Safari and Chrome background playback
+  useEffect(() => {
+    const silentAudio = new Audio(
+      'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+    );
+    silentAudio.loop = true;
+    silentAudio.volume = 0.01;
+    silentKeepAliveRef.current = silentAudio;
+
+    return () => {
+      silentAudio.pause();
+      silentAudio.src = '';
+    };
+  }, []);
+
+  // Update browser tab title dynamically
+  useEffect(() => {
+    if (currentTrack && isPlaying) {
+      document.title = `▶ ${currentTrack.title} • ${currentTrack.artist} | Viora+Music`;
+    } else if (currentTrack) {
+      document.title = `⏸ ${currentTrack.title} • ${currentTrack.artist} | Viora+Music`;
+    } else {
+      document.title = 'Viora+Music | Smart AI Music Streamer';
+    }
+  }, [currentTrack, isPlaying]);
 
   // Initialize HTML5 Audio Element for licensed audio mode
   useEffect(() => {
@@ -268,6 +350,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [currentTrack, isPlaying, currentTime]);
 
   const pausePlayback = () => {
+    silentKeepAliveRef.current?.pause();
     if (audioElementRef.current && !audioElementRef.current.paused) {
       audioElementRef.current.pause();
     }
@@ -284,6 +367,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const playPlayback = () => {
     requestNotificationPermission();
+    silentKeepAliveRef.current?.play().catch(() => {});
 
     if (playbackMode === 'licensed_audio' && audioElementRef.current) {
       audioElementRef.current.play().catch((err) => console.warn('Audio play prevented:', err));
@@ -301,6 +385,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
+    silentKeepAliveRef.current?.play().catch(() => {});
     playDurationTrackedRef.current = 0;
     setCurrentTime(0);
     setCurrentTrack(track);
@@ -595,14 +680,50 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  // Proactive trigger effect: evaluates remaining playback time to prepare next track
+  // Ultra-Fast Next Song Prediction (Song Taste):
+  // Immediately predicts and queues the best matching track from catalog based on taste, language & artist
+  const predictNextTrackFromTaste = () => {
+    if (!currentTrack || queueIndex < queue.length - 1) return;
+
+    const currentQIds = new Set(queue.map((q) => q.id));
+    const lang = currentTrack.language?.toLowerCase() || '';
+    const genre = currentTrack.genre?.toLowerCase() || '';
+    const moods = currentTrack.moods?.map((m) => m.toLowerCase()) || [];
+
+    const candidates = VERIFIED_CATALOG.filter((t) => !currentQIds.has(t.id));
+    if (candidates.length === 0) return;
+
+    const scored = candidates.map((cand) => {
+      let score = 0;
+      if (cand.language?.toLowerCase() === lang) score += 6;
+      if (cand.genre?.toLowerCase() === genre) score += 4;
+      if (cand.artist?.toLowerCase() === currentTrack.artist?.toLowerCase()) score += 5;
+      if (cand.moods?.some((m) => moods.includes(m.toLowerCase()))) score += 3;
+      if (favorites.some((f) => f.trackKey === cand.id.replace(/[^a-zA-Z0-9_-]/g, '_') || f.title.toLowerCase() === cand.title.toLowerCase())) score += 4;
+      if (mostPlayedTracks.some((m) => m.trackKey === cand.id || m.title.toLowerCase() === cand.title.toLowerCase())) score += 3;
+      return { track: cand, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+
+    if (scored.length > 0 && scored[0].score > 0) {
+      setQueue((prev) => {
+        if (prev.some((t) => t.id === scored[0].track.id)) return prev;
+        return [...prev, scored[0].track];
+      });
+    }
+  };
+
+  // Immediate Proactive Taste Prediction Trigger:
+  // Starts right when track begins playing (0ms lag when song finishes)
   useEffect(() => {
-    if (!currentTrack || !isPlaying || duration <= 20) return;
-    const remaining = duration - currentTime;
-    if (remaining <= 25 && remaining > 5 && queueIndex >= queue.length - 1 && !isFetchingAutoplayRef.current) {
+    if (!currentTrack || !isPlaying) return;
+    if (queueIndex >= queue.length - 1) {
+      predictNextTrackFromTaste();
+      // Background AI deep refinement
       prefetchNextRecommendation();
     }
-  }, [currentTime, duration, isPlaying, queueIndex, queue.length, currentTrack]);
+  }, [currentTrack?.id, isPlaying, queueIndex, queue.length]);
 
   const handleTrackEnded = () => {
     if (currentTrack) {

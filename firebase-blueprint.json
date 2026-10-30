@@ -88,6 +88,24 @@
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "query"]
+    },
+    "DeviceSession": {
+      "title": "DeviceSession",
+      "description": "Last played track state remembered on a specific device name",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "maxLength": 100 },
+        "lastPlayedTrackId": { "type": "string", "maxLength": 128 },
+        "lastPlayedTitle": { "type": "string", "maxLength": 200 },
+        "lastPlayedArtist": { "type": "string", "maxLength": 200 },
+        "lastPlayedCoverUrl": { "type": "string", "maxLength": 1024 },
+        "lastPlayedProviderId": { "type": "string", "maxLength": 128 },
+        "lastPlayedLanguage": { "type": "string", "maxLength": 50 },
+        "playbackPosition": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "deviceName", "lastPlayedTitle"]
     }
   },
   "firestore": {
@@ -110,6 +128,10 @@
     "/users/{uid}/recentSearches/{searchId}": {
       "schema": "RecentSearch",
       "description": "User search query history"
+    },
+    "/users/{uid}/deviceSessions/{deviceId}": {
+      "schema": "DeviceSession",
+      "description": "Remembered song and playback state stored per device name"
     }
   }
 }
