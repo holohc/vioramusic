@@ -397,9 +397,28 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueue(newQueue);
       const idx = newQueue.findIndex((t) => t.id === track.id);
       setQueueIndex(idx >= 0 ? idx : 0);
-    } else if (!queue.some((t) => t.id === track.id)) {
-      setQueue((prev) => [...prev, track]);
-      setQueueIndex(queue.length);
+    } else {
+      // Auto queue creation & addition: automatically build continuous taste queue around this track
+      const existingIds = new Set([track.id]);
+      const lang = track.language?.toLowerCase() || '';
+      const genre = track.genre?.toLowerCase() || '';
+      const moods = track.moods?.map((m) => m.toLowerCase()) || [];
+
+      const candidates = VERIFIED_CATALOG.filter((t) => !existingIds.has(t.id));
+      const scored = candidates.map((cand) => {
+        let score = 0;
+        if (cand.language?.toLowerCase() === lang) score += 6;
+        if (cand.genre?.toLowerCase() === genre) score += 4;
+        if (cand.artist?.toLowerCase() === track.artist?.toLowerCase()) score += 5;
+        if (cand.moods?.some((m) => moods.includes(m.toLowerCase()))) score += 3;
+        if (favorites.some((f) => f.trackKey === cand.id.replace(/[^a-zA-Z0-9_-]/g, '_') || f.title.toLowerCase() === cand.title.toLowerCase())) score += 4;
+        if (mostPlayedTracks.some((m) => m.trackKey === cand.id || m.title.toLowerCase() === cand.title.toLowerCase())) score += 3;
+        return { track: cand, score };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      const autoTracks = scored.slice(0, 5).map((s) => s.track);
+      setQueue([track, ...autoTracks]);
+      setQueueIndex(0);
     }
 
     // Optimistic instant playback state
@@ -681,9 +700,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   // Ultra-Fast Next Song Prediction (Song Taste):
-  // Immediately predicts and queues the best matching track from catalog based on taste, language & artist
+  // Immediately predicts and queues the best matching tracks from catalog based on taste, language & artist
   const predictNextTrackFromTaste = () => {
-    if (!currentTrack || queueIndex < queue.length - 1) return;
+    if (!currentTrack || queueIndex < queue.length - 2) return;
 
     const currentQIds = new Set(queue.map((q) => q.id));
     const lang = currentTrack.language?.toLowerCase() || '';
@@ -705,11 +724,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     scored.sort((a, b) => b.score - a.score);
+    const topNew = scored.slice(0, 3).map((s) => s.track);
 
-    if (scored.length > 0 && scored[0].score > 0) {
+    if (topNew.length > 0) {
       setQueue((prev) => {
-        if (prev.some((t) => t.id === scored[0].track.id)) return prev;
-        return [...prev, scored[0].track];
+        const existingIds = new Set(prev.map((t) => t.id));
+        const filtered = topNew.filter((t) => !existingIds.has(t.id));
+        return filtered.length > 0 ? [...prev, ...filtered] : prev;
       });
     }
   };
@@ -718,7 +739,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Starts right when track begins playing (0ms lag when song finishes)
   useEffect(() => {
     if (!currentTrack || !isPlaying) return;
-    if (queueIndex >= queue.length - 1) {
+    if (queueIndex >= queue.length - 2) {
       predictNextTrackFromTaste();
       // Background AI deep refinement
       prefetchNextRecommendation();
@@ -771,12 +792,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     if (nextIdx >= queue.length) {
       if (repeatMode === 'all') {
-        // Repeat All: wrap back to start of queue seamlessly
         nextIdx = 0;
       } else {
-        // End of queue -> trigger Gemini autoplay
-        autoFetchAndPlayNextRecommendation();
-        return;
+        // Continuous auto-queue: dynamically create next songs so playback NEVER stops
+        const currentQIds = new Set(queue.map((q) => q.id));
+        const candidates = VERIFIED_CATALOG.filter((t) => !currentQIds.has(t.id));
+        const additions = (candidates.length > 0 ? candidates : VERIFIED_CATALOG).slice(0, 4);
+        if (additions.length > 0) {
+          const updatedQueue = [...queue, ...additions];
+          setQueue(updatedQueue);
+          nextIdx = queue.length; // first newly added song
+          setQueueIndex(nextIdx);
+          playTrack(additions[0], updatedQueue);
+          return;
+        } else {
+          autoFetchAndPlayNextRecommendation();
+          return;
+        }
       }
     }
 

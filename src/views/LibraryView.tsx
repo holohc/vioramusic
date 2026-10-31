@@ -4,7 +4,6 @@ import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { TrackItem } from '../components/TrackItem';
 import {
-  Library,
   ListMusic,
   Heart,
   Clock,
@@ -13,9 +12,10 @@ import {
   Trash2,
   Sparkles,
   Play,
-  Search,
   Music,
-  Check,
+  Loader2,
+  RotateCw,
+  Compass,
 } from 'lucide-react';
 
 interface LibraryViewProps {
@@ -35,6 +35,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     createPlaylist,
     deletePlaylist,
     removeTrackFromPlaylist,
+    generateWeeklyDiscoveryPlaylist,
+    isGeneratingWeeklyDiscovery,
   } = useLibrary();
 
   const { playTrack } = usePlayer();
@@ -50,10 +52,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newPlName, setNewPlName] = useState('');
   const [newPlDesc, setNewPlDesc] = useState('');
-  const [newPlMood, setNewPlMood] = useState('Chill');
-  const [filterQuery, setFilterQuery] = useState('');
+  const [newPlMood, setNewPlMood] = useState('Discovery');
 
-  const selectedPlaylist = playlists.find((p) => p.id === selectedPlaylistId);
+  const selectedPlaylist = playlists.find((p) => p.id === selectedPlaylistId) || playlists[0];
+
+  // Find if a Weekly Discovery playlist already exists
+  const existingWeeklyDiscovery = playlists.find(
+    (p) => p.isVioraCurated || p.name.toLowerCase().includes('weekly discovery')
+  );
 
   // Convert favorite records to Track objects
   const favoriteTracks: Track[] = favorites.map((f) => ({
@@ -87,25 +93,38 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     }
   };
 
+  const handleGenerateDiscovery = async () => {
+    const pl = await generateWeeklyDiscoveryPlaylist();
+    if (pl) {
+      setSelectedPlaylistId(pl.id);
+      setActiveTab('playlists');
+    }
+  };
+
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-24">
-      {/* Header */}
+    <div className="space-y-6 sm:space-y-8 max-w-7xl mx-auto pb-10">
+      {/* Header - Transparent Black & White Minimalism */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            My Sound Library
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center space-x-2.5">
+            <span>Sound Library</span>
+            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-white/10 text-white border border-white/20 font-mono font-medium">
+              Viora Studio
+            </span>
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Personal playlists, favorited recordings, and calculated listening statistics.
+            Personal playlists, favorites, repeat rotations, and Gemini weekly discovery.
           </p>
         </div>
 
-        {/* Tab Pills */}
-        <div className="flex items-center space-x-1 p-1 rounded-2xl bg-[#12141f] border border-white/5 text-xs">
+        {/* Tab Pills - Mobile Scrollable & High Contrast */}
+        <div className="flex items-center space-x-1 p-1 rounded-2xl bg-[#0a0a0c] border border-white/10 text-xs overflow-x-auto scrollbar-none">
           <button
             onClick={() => setActiveTab('playlists')}
-            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl transition-colors ${
-              activeTab === 'playlists' ? 'bg-violet-600 text-white font-semibold' : 'text-zinc-400 hover:text-white'
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap transition-all ${
+              activeTab === 'playlists'
+                ? 'bg-white text-black font-semibold shadow-md'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             <ListMusic className="w-3.5 h-3.5" />
@@ -114,8 +133,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
           <button
             onClick={() => setActiveTab('favorites')}
-            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl transition-colors ${
-              activeTab === 'favorites' ? 'bg-violet-600 text-white font-semibold' : 'text-zinc-400 hover:text-white'
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap transition-all ${
+              activeTab === 'favorites'
+                ? 'bg-white text-black font-semibold shadow-md'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Heart className="w-3.5 h-3.5" />
@@ -123,74 +144,152 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('recently_played')}
-            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl transition-colors ${
-              activeTab === 'recently_played' ? 'bg-violet-600 text-white font-semibold' : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Recently Played</span>
-          </button>
-
-          <button
             onClick={() => setActiveTab('most_played')}
-            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl transition-colors ${
-              activeTab === 'most_played' ? 'bg-violet-600 text-white font-semibold' : 'text-zinc-400 hover:text-white'
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap transition-all ${
+              activeTab === 'most_played'
+                ? 'bg-white text-black font-semibold shadow-md'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
             <Flame className="w-3.5 h-3.5" />
             <span>Most Played</span>
           </button>
+
+          <button
+            onClick={() => setActiveTab('recently_played')}
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap transition-all ${
+              activeTab === 'recently_played'
+                ? 'bg-white text-black font-semibold shadow-md'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>History</span>
+          </button>
+        </div>
+      </div>
+
+      {/* GEMINI WEEKLY DISCOVERY HERO WIDGET */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0c0d12] via-[#090a0e] to-black border border-white/15 p-5 sm:p-7 shadow-2xl">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 relative z-10">
+          <div className="space-y-2 max-w-xl">
+            <div className="flex items-center space-x-2">
+              <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-white border border-white/20 text-[10px] font-mono uppercase tracking-wider">
+                <Sparkles className="w-3 h-3 text-white animate-pulse" />
+                <span>Gemini Acoustic AI</span>
+              </span>
+              <span className="text-[11px] text-zinc-400 font-mono">
+                {favorites.length} Favorites • {mostPlayedTracks.length} Heavy Rotations
+              </span>
+            </div>
+
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              Weekly Discovery Playlist
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+              Gemini analyzes your favorite tracks and most repeated sounds across your preferred languages to create a brand-new personalized discovery playlist every week.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 self-start md:self-center">
+            {existingWeeklyDiscovery && existingWeeklyDiscovery.tracks?.length > 0 && (
+              <button
+                onClick={() => handlePlayEntirePlaylist(existingWeeklyDiscovery)}
+                className="flex items-center space-x-2 px-5 py-3 rounded-2xl bg-white hover:bg-zinc-200 text-black text-xs font-bold shadow-lg shadow-white/10 transition-all active:scale-95"
+              >
+                <Play className="w-4 h-4 fill-current text-black" />
+                <span>Play Weekly Discovery</span>
+              </button>
+            )}
+
+            <button
+              onClick={handleGenerateDiscovery}
+              disabled={isGeneratingWeeklyDiscovery}
+              className={`flex items-center space-x-2 px-5 py-3 rounded-2xl text-xs font-semibold border transition-all active:scale-95 ${
+                existingWeeklyDiscovery
+                  ? 'bg-white/10 hover:bg-white/20 text-white border-white/20'
+                  : 'bg-white hover:bg-zinc-200 text-black border-white shadow-lg'
+              }`}
+            >
+              {isGeneratingWeeklyDiscovery ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-current" />
+                  <span>Gemini Analyzing Taste...</span>
+                </>
+              ) : (
+                <>
+                  {existingWeeklyDiscovery ? (
+                    <RotateCw className="w-3.5 h-3.5" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{existingWeeklyDiscovery ? 'Refresh Discovery Mix' : 'Generate Weekly Discovery'}</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Playlists Tab */}
       {activeTab === 'playlists' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
           {/* Left: Playlists List & Actions */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs uppercase tracking-wider font-semibold text-zinc-400">
-                Playlists
+                Playlists ({playlists.length})
               </span>
               <div className="flex items-center space-x-2">
                 <button
                   onClick={() => setShowCreateModal(true)}
-                  className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-violet-600/30 hover:bg-violet-600/50 text-violet-300 border border-violet-500/40 text-xs font-semibold transition-colors"
+                  className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-white text-black text-xs font-semibold transition-all hover:bg-zinc-200 shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New</span>
                 </button>
                 <button
-                  onClick={() => onNavigateToViora('Create an intelligent themed playlist for studying with peaceful melodies')}
-                  className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 text-xs font-medium border border-white/5 transition-colors"
+                  onClick={() => onNavigateToViora('Create a personalized peaceful playlist for focus and relaxation')}
+                  className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium border border-white/15 transition-colors"
                   title="Ask Viora to curate a playlist"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-                  <span>AI Curate</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Ask AI</span>
                 </button>
               </div>
             </div>
 
             <div className="space-y-2">
               {playlists.map((pl) => {
-                const isSelected = selectedPlaylistId === pl.id;
+                const isSelected = selectedPlaylist?.id === pl.id;
+                const isCurated = pl.isVioraCurated || pl.name.toLowerCase().includes('weekly discovery');
                 return (
                   <div
                     key={pl.id}
                     onClick={() => setSelectedPlaylistId(pl.id)}
                     className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-violet-950/30 border-violet-500/40 text-white shadow-lg shadow-violet-950/20'
-                        : 'bg-[#10121b] border-white/5 text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        ? 'bg-white/15 border-white/40 text-white shadow-lg'
+                        : 'bg-[#0a0a0c]/80 border-white/10 text-zinc-400 hover:text-white hover:bg-white/5'
                     }`}
                   >
                     <div className="flex items-center space-x-3 truncate">
-                      <div className="w-10 h-10 rounded-xl bg-violet-600/20 border border-violet-500/30 flex items-center justify-center flex-shrink-0 text-violet-300">
-                        <Music className="w-5 h-5" />
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+                        isCurated
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/10 text-white border-white/15'
+                      }`}>
+                        {isCurated ? <Sparkles className="w-5 h-5" /> : <Music className="w-5 h-5" />}
                       </div>
                       <div className="truncate">
-                        <h4 className="text-sm font-semibold truncate text-zinc-100">{pl.name}</h4>
+                        <div className="flex items-center space-x-1.5">
+                          <h4 className="text-sm font-semibold truncate text-zinc-100">{pl.name}</h4>
+                          {isCurated && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-white text-black font-semibold font-mono">
+                              AI
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-zinc-500">
                           {pl.trackCount || pl.tracks?.length || 0} tracks {pl.moodTag ? `• ${pl.moodTag}` : ''}
                         </p>
@@ -217,10 +316,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <div className="md:col-span-2 space-y-4">
             {selectedPlaylist ? (
               <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-6 rounded-3xl bg-[#10121b] border border-white/5 gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-6 rounded-3xl bg-[#0a0a0c]/90 border border-white/10 gap-4">
                   <div>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-violet-400 font-mono">
-                      Playlist
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 font-mono">
+                      {selectedPlaylist.isVioraCurated ? 'AI Curated Playlist' : 'Playlist'}
                     </span>
                     <h2 className="text-2xl font-black text-white">{selectedPlaylist.name}</h2>
                     <p className="text-xs text-zinc-400 mt-1 max-w-lg">
@@ -235,10 +334,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   {selectedPlaylist.tracks && selectedPlaylist.tracks.length > 0 && (
                     <button
                       onClick={() => handlePlayEntirePlaylist(selectedPlaylist)}
-                      className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-lg shadow-violet-900/40 transition-colors"
+                      className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold shadow-lg transition-colors"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Play Playlist</span>
+                      <span>Play All</span>
                     </button>
                   )}
                 </div>
@@ -248,12 +347,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <div className="space-y-2">
                     {selectedPlaylist.tracks.map((track, i) => (
                       <div key={`${track.id}-${i}`} className="group relative flex items-center justify-between">
-                        <div className="flex-1">
-                          <TrackItem track={track} index={i} playlistContext={selectedPlaylist.tracks} />
+                        <div className="flex-1 min-w-0">
+                          <TrackItem
+                            track={track}
+                            index={i}
+                            playlistContext={selectedPlaylist.tracks}
+                          />
                         </div>
                         <button
                           onClick={() => removeTrackFromPlaylist(selectedPlaylist.id, track.id)}
-                          className="opacity-0 group-hover:opacity-100 p-2 text-zinc-500 hover:text-rose-400 transition-all ml-2"
+                          className="opacity-0 group-hover:opacity-100 p-2 text-zinc-500 hover:text-rose-400 transition-opacity ml-2"
                           title="Remove from playlist"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -262,18 +365,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <div className="py-16 text-center rounded-2xl bg-[#0f1118] border border-white/5 p-6">
-                    <ListMusic className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
-                    <h4 className="text-sm font-semibold text-white">This playlist is empty</h4>
-                    <p className="text-xs text-zinc-400 mt-1">
-                      Search any track or browse the home catalog and click "Add to Playlist".
+                  <div className="py-12 text-center rounded-3xl bg-[#0a0a0c]/60 border border-white/10 p-8 space-y-3">
+                    <Music className="w-8 h-8 text-zinc-500 mx-auto" />
+                    <p className="text-sm text-zinc-400">This playlist is currently empty.</p>
+                    <p className="text-xs text-zinc-500">
+                      Add tracks by browsing the catalog or clicking "Add to Playlist" on any song card.
                     </p>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="py-20 text-center text-zinc-500 text-xs">
-                Select a playlist to view tracks.
+              <div className="py-16 text-center text-zinc-500">
+                Select a playlist on the left or create a new one.
               </div>
             )}
           </div>
@@ -284,15 +387,16 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {activeTab === 'favorites' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-white">
-              Favorited Songs ({favorites.length})
+            <h2 className="text-lg font-bold text-white flex items-center space-x-2">
+              <span>Favorited Tracks</span>
+              <span className="text-xs font-mono text-zinc-500">({favorites.length})</span>
             </h2>
             {favoriteTracks.length > 0 && (
               <button
                 onClick={() => playTrack(favoriteTracks[0], favoriteTracks)}
-                className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-md shadow-violet-900/40 transition-colors"
+                className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors"
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
+                <Play className="w-3 h-3 fill-current" />
                 <span>Play All Favorites</span>
               </button>
             )}
@@ -301,37 +405,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           {favoriteTracks.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {favoriteTracks.map((track, i) => (
-                <TrackItem key={`lib-fav-${track.id}-${i}`} track={track} index={i} playlistContext={favoriteTracks} />
+                <div key={track.id} className="relative group">
+                  <TrackItem track={track} index={i} playlistContext={favoriteTracks} />
+                </div>
               ))}
             </div>
           ) : (
-            <div className="py-20 text-center rounded-3xl bg-[#0f1118] border border-white/5 p-8 max-w-md mx-auto">
-              <Heart className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-white">No Favorites Yet</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Click the heart icon on any track to save it to your permanent private collection.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Recently Played Tab */}
-      {activeTab === 'recently_played' && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-bold text-white">Listening History</h2>
-          {recentlyPlayedTracks.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {recentlyPlayedTracks.map((track, i) => (
-                <TrackItem key={`lib-recent-${track.id}-${i}`} track={track} index={i} playlistContext={recentlyPlayedTracks} />
-              ))}
-            </div>
-          ) : (
-            <div className="py-20 text-center rounded-3xl bg-[#0f1118] border border-white/5 p-8 max-w-md mx-auto">
-              <Clock className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-white">No History Yet</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                Listening history records real playback events to calculate your personalized recommendations.
+            <div className="py-16 text-center rounded-3xl bg-[#0a0a0c]/60 border border-white/10 p-8 space-y-3">
+              <Heart className="w-8 h-8 text-zinc-500 mx-auto" />
+              <p className="text-sm text-zinc-400">No favorite songs yet.</p>
+              <p className="text-xs text-zinc-500">
+                Click the heart icon on any song to save it to your sound library.
               </p>
             </div>
           )}
@@ -341,38 +425,74 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       {/* Most Played Tab */}
       {activeTab === 'most_played' && (
         <div className="space-y-4">
-          <h2 className="text-lg font-bold text-white">Most Replayed Songs</h2>
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-white">Heavy Rotation</h2>
+              <p className="text-xs text-zinc-400">Your most replayed songs calculated automatically</p>
+            </div>
+          </div>
+
           {mostPlayedTracks.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {mostPlayedTracks.map((item, i) => {
-                const trackObj: Track = {
-                  id: item.trackKey,
-                  title: item.title,
-                  artist: item.artist,
-                  coverUrl: item.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80',
-                  duration: 220,
+              {mostPlayedTracks.map((m, i) => {
+                const track: Track = {
+                  id: m.trackKey,
+                  title: m.title,
+                  artist: m.artist,
+                  coverUrl: m.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80',
+                  duration: 240,
+                  language: 'Music',
+                  genre: 'Melody',
+                  moods: ['Heavy Rotation'],
                   provider: 'youtube',
-                  providerId: 'e83VfF_v04U',
-                  language: 'Mixed',
-                  genre: 'Most Played',
-                  moods: ['Comfort Music'],
+                  providerId: m.trackKey.replace(/^yt-/, ''),
                 };
                 return (
-                  <div key={`lib-most-${item.trackKey}-${i}`} className="relative">
-                    <TrackItem track={trackObj} index={i} />
-                    <span className="absolute top-2 right-12 text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 border border-violet-500/30 text-violet-300 font-mono">
-                      {item.count} play{item.count === 1 ? '' : 's'}
+                  <div key={m.trackKey} className="relative group flex items-center justify-between p-2 rounded-2xl bg-[#0a0a0c]/80 border border-white/10 hover:border-white/20 transition-all">
+                    <div className="flex-1 min-w-0">
+                      <TrackItem track={track} index={i} playlistContext={[]} />
+                    </div>
+                    <span className="text-[11px] font-mono text-zinc-400 px-3 py-1 rounded-full bg-white/10 border border-white/10 mr-2 flex-shrink-0">
+                      {m.count} plays
                     </span>
                   </div>
                 );
               })}
             </div>
           ) : (
-            <div className="py-20 text-center rounded-3xl bg-[#0f1118] border border-white/5 p-8 max-w-md mx-auto">
-              <Flame className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-white">No Replay Statistics Yet</h3>
-              <p className="text-xs text-zinc-400 mt-1">
-                As you enjoy tracks multiple times, Viora automatically aggregates your most replayed comfort songs.
+            <div className="py-16 text-center rounded-3xl bg-[#0a0a0c]/60 border border-white/10 p-8 space-y-3">
+              <Flame className="w-8 h-8 text-zinc-500 mx-auto" />
+              <p className="text-sm text-zinc-400">No replay history yet.</p>
+              <p className="text-xs text-zinc-500">
+                Songs you listen to repeatedly will appear here automatically.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* History Tab */}
+      {activeTab === 'recently_played' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold text-white">Listening History</h2>
+            <span className="text-xs text-zinc-500 font-mono">({recentlyPlayedTracks.length} tracks)</span>
+          </div>
+
+          {recentlyPlayedTracks.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {recentlyPlayedTracks.map((track, i) => (
+                <div key={`${track.id}-${i}`} className="relative group">
+                  <TrackItem track={track} index={i} playlistContext={recentlyPlayedTracks} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-16 text-center rounded-3xl bg-[#0a0a0c]/60 border border-white/10 p-8 space-y-3">
+              <Clock className="w-8 h-8 text-zinc-500 mx-auto" />
+              <p className="text-sm text-zinc-400">No listening history recorded yet.</p>
+              <p className="text-xs text-zinc-500">
+                Play any track and it will automatically be remembered here.
               </p>
             </div>
           )}
@@ -381,48 +501,45 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {/* Create Playlist Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
-          <div className="w-full max-w-md bg-[#10121d] border border-white/10 rounded-3xl p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-white mb-1">Create New Playlist</h3>
-            <p className="text-xs text-zinc-400 mb-4">Give your playlist an identity and optional mood tag.</p>
-
-            <form onSubmit={handleCreatePlaylist} className="space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md p-6 rounded-3xl bg-[#0a0a0c] border border-white/15 shadow-2xl space-y-4">
+            <h3 className="text-lg font-bold text-white">Create New Playlist</h3>
+            <form onSubmit={handleCreatePlaylist} className="space-y-3.5">
               <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">Name</label>
+                <label className="block text-xs font-semibold text-zinc-400 mb-1">Playlist Name</label>
                 <input
                   type="text"
-                  required
                   value={newPlName}
                   onChange={(e) => setNewPlName(e.target.value)}
-                  placeholder="e.g. Tamil Monsoon Melodies"
-                  className="w-full bg-[#181a26] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 outline-none focus:border-violet-500/50"
+                  placeholder="e.g. Midnight Drive, Study Vibes"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm outline-none focus:border-white/40"
+                  required
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">Description (Optional)</label>
+                <label className="block text-xs font-semibold text-zinc-400 mb-1">Description (Optional)</label>
                 <textarea
                   value={newPlDesc}
                   onChange={(e) => setNewPlDesc(e.target.value)}
-                  placeholder="e.g. Soulful acoustic and violin melodies for evening study."
-                  rows={2}
-                  className="w-full bg-[#181a26] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-violet-500/50"
+                  placeholder="Tell what kind of sounds belong here..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs outline-none focus:border-white/40 resize-none h-20"
                 />
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1">Mood Tag</label>
+                <label className="block text-xs font-semibold text-zinc-400 mb-1">Mood Tag</label>
                 <select
                   value={newPlMood}
                   onChange={(e) => setNewPlMood(e.target.value)}
-                  className="w-full bg-[#181a26] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none cursor-pointer"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[#12141c] border border-white/10 text-white text-xs outline-none focus:border-white/40"
                 >
-                  <option value="Chill">Chill & Relax</option>
-                  <option value="Romantic">Romantic</option>
-                  <option value="Emotional">Emotional Melody</option>
+                  <option value="Discovery">Discovery</option>
+                  <option value="Chill">Chill & Calm</option>
                   <option value="Focus">Focus & Study</option>
-                  <option value="Workout">Workout Energy</option>
-                  <option value="Sleep">Night & Sleep</option>
+                  <option value="Workout">Energy & Workout</option>
+                  <option value="Romantic">Romantic Melody</option>
+                  <option value="Late Night">Late Night</option>
                 </select>
               </div>
 
@@ -430,13 +547,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl text-zinc-400 hover:text-white text-xs font-medium"
+                  className="px-4 py-2 rounded-xl text-zinc-400 hover:text-white text-xs transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-md shadow-violet-900/40"
+                  className="px-5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold transition-all shadow-md"
                 >
                   Create Playlist
                 </button>

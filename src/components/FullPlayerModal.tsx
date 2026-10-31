@@ -93,11 +93,11 @@ export const FullPlayerModal: React.FC = () => {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center space-x-1 p-1 rounded-xl bg-white/5 border border-white/5 text-xs">
+        <div className="flex items-center space-x-1 p-1 rounded-xl bg-white/10 border border-white/15 text-xs">
           <button
             onClick={() => setActiveTab('now_playing')}
             className={`px-3 py-1.5 rounded-lg transition-colors ${
-              activeTab === 'now_playing' ? 'bg-violet-600 text-white font-medium' : 'text-zinc-400 hover:text-white'
+              activeTab === 'now_playing' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
             Now Playing
@@ -105,7 +105,7 @@ export const FullPlayerModal: React.FC = () => {
           <button
             onClick={() => setActiveTab('queue')}
             className={`flex items-center space-x-1 px-3 py-1.5 rounded-lg transition-colors ${
-              activeTab === 'queue' ? 'bg-violet-600 text-white font-medium' : 'text-zinc-400 hover:text-white'
+              activeTab === 'queue' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
             <ListMusic className="w-3.5 h-3.5" />
@@ -114,7 +114,7 @@ export const FullPlayerModal: React.FC = () => {
           <button
             onClick={() => setActiveTab('lyrics')}
             className={`px-3 py-1.5 rounded-lg transition-colors ${
-              activeTab === 'lyrics' ? 'bg-violet-600 text-white font-medium' : 'text-zinc-400 hover:text-white'
+              activeTab === 'lyrics' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
             }`}
           >
             Lyrics & Info

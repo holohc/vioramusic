@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import { apiFetch } from '../utils/apiClient';
 import {
   collection,
   doc,
@@ -35,6 +36,8 @@ interface LibraryContextType {
   mostPlayedTracks: Array<{ trackKey: string; count: number; title: string; artist: string; coverUrl?: string }>;
   mostPlayedLanguages: Array<{ language: string; count: number }>;
   recentlyPlayedTracks: Track[];
+  generateWeeklyDiscoveryPlaylist: () => Promise<Playlist | null>;
+  isGeneratingWeeklyDiscovery: boolean;
 }
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
@@ -528,6 +531,95 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return list.slice(0, 12);
   }, [playEvents]);
 
+  const [isGeneratingWeeklyDiscovery, setIsGeneratingWeeklyDiscovery] = useState(false);
+
+  const generateWeeklyDiscoveryPlaylist = async (): Promise<Playlist | null> => {
+    setIsGeneratingWeeklyDiscovery(true);
+    try {
+      const savedLangs = localStorage.getItem('viora_user_languages');
+      let userLanguages = ['Tamil', 'English', 'Hindi', 'Telugu'];
+      if (savedLangs) {
+        try {
+          const parsed = JSON.parse(savedLangs);
+          if (Array.isArray(parsed) && parsed.length > 0) userLanguages = parsed;
+        } catch {
+          // ignore
+        }
+      }
+
+      const payload = {
+        favorites: favorites.slice(0, 15).map((f) => ({
+          title: f.title,
+          artist: f.artist,
+          language: f.language,
+          genre: f.genre,
+        })),
+        mostPlayed: mostPlayedTracks.slice(0, 10).map((m) => ({
+          title: m.title,
+          artist: m.artist,
+          count: m.count,
+        })),
+        userLanguages,
+        preferredGenres: Array.from(new Set(favorites.map((f) => f.genre).filter(Boolean))),
+      };
+
+      const res = await apiFetch('/api/music/weekly-discovery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const generatedTracks: Track[] = data.tracks || [];
+        const title: string = data.title || `Weekly Discovery • ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+        const description: string = data.description || 'AI-analyzed weekly playlist based on your favorites and most replayed songs.';
+        const moodTag: string = data.moodTag || 'Discovery';
+
+        const id = `pl_weekly_${Date.now()}`;
+        const newPlaylist: Playlist = {
+          id,
+          name: title,
+          description,
+          isVioraCurated: true,
+          moodTag,
+          tracks: generatedTracks,
+          trackCount: generatedTracks.length,
+          createdAt: user ? serverTimestamp() : new Date().toISOString(),
+          updatedAt: user ? serverTimestamp() : new Date().toISOString(),
+        };
+
+        if (user) {
+          const path = `users/${user.uid}/playlists/${id}`;
+          try {
+            await setDoc(doc(db, 'users', user.uid, 'playlists', id), {
+              ...newPlaylist,
+              tracks: JSON.stringify(generatedTracks),
+            });
+          } catch (error) {
+            handleFirestoreError(error, OperationType.CREATE, path);
+          }
+        } else {
+          setPlaylists((prev) => [newPlaylist, ...prev]);
+          try {
+            const guest = localStorage.getItem('viora_guest_playlists');
+            const parsed = guest ? JSON.parse(guest) : [];
+            localStorage.setItem('viora_guest_playlists', JSON.stringify([newPlaylist, ...parsed]));
+          } catch {
+            // ignore
+          }
+        }
+
+        return newPlaylist;
+      }
+    } catch (error) {
+      console.warn('Error generating weekly discovery playlist:', error);
+    } finally {
+      setIsGeneratingWeeklyDiscovery(false);
+    }
+    return null;
+  };
+
   const exportLibraryData = () => {
     const data = {
       exportedAt: new Date().toISOString(),
@@ -563,6 +655,8 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         mostPlayedTracks,
         mostPlayedLanguages,
         recentlyPlayedTracks,
+        generateWeeklyDiscoveryPlaylist,
+        isGeneratingWeeklyDiscovery,
       }}
     >
       {children}

@@ -5,6 +5,7 @@ import {
   resolveSongToYouTubeVideo,
   recommendNextSongBasedOnTaste,
   getVioraPersonalizedRecommendations,
+  generateWeeklyDiscoveryWithGemini,
   isGeminiConfigured,
 } from './gemini';
 import { searchTracksInCatalog, VERIFIED_CATALOG, Track } from './musicCatalog';
@@ -69,6 +70,23 @@ apiRouter.post('/music/next-recommendation', async (req: Request, res: Response)
       track: fallback,
       reason: 'Verified sound selection from Viora catalog',
     });
+  }
+});
+
+// Gemini-Powered Weekly Discovery Playlist Auto-Generator
+apiRouter.post('/music/weekly-discovery', async (req: Request, res: Response) => {
+  try {
+    const { favorites, mostPlayed, userLanguages, preferredGenres } = req.body;
+    const discovery = await generateWeeklyDiscoveryWithGemini({
+      favorites: favorites || [],
+      mostPlayed: mostPlayed || [],
+      userLanguages: userLanguages || ['Tamil', 'English', 'Hindi', 'Telugu'],
+      preferredGenres: preferredGenres || [],
+    });
+    res.json(discovery);
+  } catch (error: any) {
+    console.error('Weekly discovery endpoint error:', error);
+    res.status(500).json({ error: 'Failed to generate weekly discovery' });
   }
 });
 

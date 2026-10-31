@@ -1228,3 +1228,169 @@ Rules:
 
   return buildCatalogRecommendations();
 }
+
+export interface WeeklyDiscoveryParams {
+  favorites: Array<{ title: string; artist: string; language?: string; genre?: string }>;
+  mostPlayed: Array<{ title: string; artist: string; count?: number }>;
+  userLanguages?: string[];
+  preferredGenres?: string[];
+}
+
+export async function generateWeeklyDiscoveryWithGemini(
+  params: WeeklyDiscoveryParams
+): Promise<{ tracks: Track[]; title: string; description: string; moodTag: string }> {
+  const userLanguages = params.userLanguages && params.userLanguages.length > 0
+    ? params.userLanguages
+    : ['Tamil', 'English', 'Hindi', 'Telugu'];
+  const favList = (params.favorites || []).slice(0, 10).map((f) => `${f.title} by ${f.artist}`).join(', ');
+  const mostPlayedList = (params.mostPlayed || []).slice(0, 8).map((m) => `${m.title} by ${m.artist}`).join(', ');
+
+  const defaultTitle = `Weekly Discovery • ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  const defaultDesc = `Gemini-curated discovery playlist generated from your favorite tracks and most repeated sounds across ${userLanguages.join(', ')}.`;
+  const defaultMood = 'Discovery';
+
+  if (!isGeminiConfigured || isQuotaLimited()) {
+    return {
+      title: defaultTitle,
+      description: defaultDesc,
+      moodTag: defaultMood,
+      tracks: getCatalogWeeklyDiscovery(params),
+    };
+  }
+
+  try {
+    const prompt = `You are Viora Music Intelligence.
+A user wants their personal 'Weekly Discovery' playlist based on their listening habits:
+- Favorite Tracks: ${favList || 'Broad mix across Tamil, English, and Indian film melodies'}
+- Most Played Songs: ${mostPlayedList || 'High replay melodic hits and synth tracks'}
+- Preferred Languages: ${userLanguages.join(', ')}
+
+Analyze the subtle acoustic themes, vocal timbre, composer connections, melodic progressions, and tempo from these favorites and most played tracks.
+Generate 8 unique, high-quality song recommendations that the user will love discovering. Include a mix of songs in their preferred languages (${userLanguages.join(', ')}).
+
+Format your response as a valid JSON object wrapped in \`\`\`json and \`\`\` with this schema:
+{
+  "playlistTitle": "Weekly Discovery • [Theme or Date]",
+  "playlistDescription": "1-2 sentence description explaining the taste connections found in their favorites.",
+  "moodTag": "Discovery",
+  "tracks": [
+    {
+      "title": "Song Title",
+      "artist": "Artist / Composer",
+      "album": "Movie or Album Name",
+      "year": "Year",
+      "language": "Language",
+      "genre": "Genre",
+      "recommendationReason": "Short note on why it connects to their favorites"
+    }
+  ]
+}`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.8-flash',
+      contents: prompt,
+      config: {
+        systemInstruction: 'You are an elite music curator and acoustic analysis AI. Output only valid JSON with real song metadata.',
+        temperature: 0.65,
+      },
+    });
+
+    const fullText = response?.text || '';
+    const jsonMatch = fullText.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+    const rawJson = jsonMatch ? jsonMatch[1].trim() : fullText.trim();
+    const parsed = JSON.parse(rawJson);
+
+    const generatedTracks: Track[] = [];
+
+    if (Array.isArray(parsed.tracks)) {
+      for (const item of parsed.tracks.slice(0, 8)) {
+        // Match against VERIFIED_CATALOG first for 0ms lag
+        const catalogMatch = VERIFIED_CATALOG.find(
+          (c) =>
+            c.title.toLowerCase() === item.title.toLowerCase() ||
+            (c.artist.toLowerCase().includes(item.artist.toLowerCase()) && c.language.toLowerCase() === (item.language || '').toLowerCase())
+        );
+
+        if (catalogMatch) {
+          generatedTracks.push(catalogMatch);
+          continue;
+        }
+
+        try {
+          const resolved = await resolveSongToYouTubeVideo(
+            `${item.title} ${item.artist} official`,
+            item.language || userLanguages[0] || 'Tamil'
+          );
+
+          generatedTracks.push({
+            id: `yt-${resolved.videoId}`,
+            title: item.title,
+            artist: item.artist,
+            album: item.album || resolved.album || 'Weekly Discovery',
+            year: item.year || resolved.year || '2023',
+            language: item.language || userLanguages[0] || 'Tamil',
+            genre: item.genre || 'Melody',
+            moods: ['Weekly Discovery', 'Viora AI'],
+            coverUrl: resolved.coverUrl,
+            duration: 240,
+            provider: 'youtube',
+            providerId: resolved.videoId,
+            versionType: 'original',
+            attribution: 'Viora AI Discovery',
+          });
+        } catch {
+          // If video resolution fails, continue
+        }
+      }
+    }
+
+    if (generatedTracks.length >= 4) {
+      return {
+        title: parsed.playlistTitle || defaultTitle,
+        description: parsed.playlistDescription || defaultDesc,
+        moodTag: parsed.moodTag || defaultMood,
+        tracks: generatedTracks,
+      };
+    }
+  } catch (err: any) {
+    if (isRateLimitOrQuotaError(err)) {
+      activateQuotaCooldown(extractRetryDelayMs(err));
+    }
+    console.warn('[Viora AI] Weekly discovery generation fallback applied:', err);
+  }
+
+  return {
+    title: defaultTitle,
+    description: defaultDesc,
+    moodTag: defaultMood,
+    tracks: getCatalogWeeklyDiscovery(params),
+  };
+}
+
+function getCatalogWeeklyDiscovery(params: WeeklyDiscoveryParams): Track[] {
+  const userLanguages = params.userLanguages || ['Tamil', 'English', 'Hindi', 'Telugu'];
+  const favKeys = new Set((params.favorites || []).map((f) => f.title.toLowerCase()));
+
+  const candidates = VERIFIED_CATALOG.filter((t) => !favKeys.has(t.title.toLowerCase()));
+
+  const matched: Track[] = [];
+  for (const lang of userLanguages) {
+    const fromLang = candidates.filter((c) => c.language.toLowerCase() === lang.toLowerCase());
+    matched.push(...fromLang.slice(0, 3));
+  }
+
+  if (matched.length < 6) {
+    matched.push(...VERIFIED_CATALOG.slice(0, 8));
+  }
+
+  const seen = new Set<string>();
+  const unique: Track[] = [];
+  for (const t of matched) {
+    if (!seen.has(t.id)) {
+      seen.add(t.id);
+      unique.push(t);
+    }
+  }
+  return unique.slice(0, 10);
+}
+

@@ -32,7 +32,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const { user, userProfile } = useAuth();
   const { playTrack } = usePlayer();
-  const { favorites, recentlyPlayedTracks, mostPlayedTracks, mostPlayedLanguages } = useLibrary();
+  const {
+    favorites,
+    playlists,
+    recentlyPlayedTracks,
+    mostPlayedTracks,
+    mostPlayedLanguages,
+    generateWeeklyDiscoveryPlaylist,
+    isGeneratingWeeklyDiscovery,
+  } = useLibrary();
+
+  const weeklyDiscoveryPlaylist = useMemo(() => {
+    return playlists.find((p) => p.isVioraCurated || p.name.toLowerCase().includes('weekly discovery'));
+  }, [playlists]);
 
   const [recommendedTracks, setRecommendedTracks] = useState<Array<Track & { recommendationReason?: string }>>([]);
   const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
@@ -262,14 +274,68 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
+      {/* GEMINI WEEKLY DISCOVERY SPOTLIGHT CARD */}
+      <section className="relative overflow-hidden rounded-3xl bg-[#0a0a0c]/80 backdrop-blur-2xl border border-white/10 p-5 sm:p-6 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center space-x-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-white text-black flex items-center justify-center flex-shrink-0 shadow-md">
+              <Sparkles className="w-6 h-6 animate-pulse" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                  Weekly Discovery
+                </h3>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white font-mono border border-white/15">
+                  Gemini Acoustic AI
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 mt-0.5 max-w-md">
+                Personalized discovery playlist analyzed from your favorites & replay count.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2 self-start sm:self-center">
+            {weeklyDiscoveryPlaylist && weeklyDiscoveryPlaylist.tracks?.length > 0 && (
+              <button
+                onClick={() => playTrack(weeklyDiscoveryPlaylist.tracks[0], weeklyDiscoveryPlaylist.tracks)}
+                className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold shadow-md transition-all active:scale-95"
+              >
+                <Play className="w-3.5 h-3.5 fill-current text-black" />
+                <span>Play Discovery</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => generateWeeklyDiscoveryPlaylist()}
+              disabled={isGeneratingWeeklyDiscovery}
+              className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+            >
+              {isGeneratingWeeklyDiscovery ? (
+                <>
+                  <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>Curating...</span>
+                </>
+              ) : (
+                <>
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>{weeklyDiscoveryPlaylist ? 'Refresh Mix' : 'Generate Mix'}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* RECOMMENDED FOR YOU (Viora AI Recommendation Engine) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-violet-400" />
+              <Sparkles className="w-4 h-4 text-white" />
               <h2 className="text-xl font-bold text-white tracking-tight">Recommended for You</h2>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-mono">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white border border-white/20 font-mono">
                 Curated by Viora AI
               </span>
             </div>
@@ -284,7 +350,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-zinc-300 hover:text-white transition-all disabled:opacity-50"
             title="Refresh recommendations"
           >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoadingRecommendations ? 'animate-spin text-violet-400' : ''}`} />
+            <RotateCw className={`w-3.5 h-3.5 ${isLoadingRecommendations ? 'animate-spin text-white' : ''}`} />
             <span>{isLoadingRecommendations ? 'Curating...' : 'Refresh'}</span>
           </button>
         </div>
