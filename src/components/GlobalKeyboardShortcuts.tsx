@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { usePlayer } from '../context/PlayerContext';
-import { Volume2, VolumeX, Play, Pause, SkipForward, SkipBack, Mic, Command, X, Shuffle, Sparkles, Repeat, Repeat1 } from 'lucide-react';
+import { Volume2, VolumeX, Play, Pause, SkipForward, SkipBack, Mic, Command, X, Shuffle, Repeat, Repeat1 } from 'lucide-react';
 
 interface GlobalKeyboardShortcutsProps {
   onOpenVoiceSearch: () => void;
@@ -15,7 +15,6 @@ export const GlobalKeyboardShortcuts: React.FC<GlobalKeyboardShortcutsProps> = (
     volume,
     isMuted,
     shuffle,
-    shuffleMode,
     toggleShuffle,
     repeatMode,
     cycleRepeatMode,
@@ -162,24 +161,11 @@ export const GlobalKeyboardShortcuts: React.FC<GlobalKeyboardShortcutsProps> = (
         return;
       }
 
-      // 9. Shuffle Toggle with 's' or 'S' (Off -> Standard -> Smart -> Off)
+      // 9. Shuffle Toggle with 's' or 'S'
       if ((e.key === 's' || e.key === 'S') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         toggleShuffle();
-        const nextMode =
-          shuffleMode === 'off'
-            ? 'Standard Shuffle'
-            : shuffleMode === 'standard'
-            ? 'Smart Shuffle (Mood & History Prioritized)'
-            : 'Shuffle OFF';
-        showToast(
-          nextMode,
-          shuffleMode === 'standard' ? (
-            <Sparkles className="w-4 h-4 text-white" />
-          ) : (
-            <Shuffle className="w-4 h-4 text-white" />
-          )
-        );
+        showToast(!shuffle ? 'Shuffle ON' : 'Shuffle OFF', <Shuffle className="w-4 h-4 text-white" />);
         return;
       }
 

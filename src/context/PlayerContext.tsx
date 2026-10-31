@@ -32,7 +32,6 @@ interface PlayerContextType {
   volume: number;
   isMuted: boolean;
   shuffle: boolean;
-  shuffleMode: 'off' | 'standard' | 'smart';
   repeatMode: 'off' | 'all' | 'one';
   queue: Track[];
   queueIndex: number;
@@ -40,7 +39,6 @@ interface PlayerContextType {
   isBuffering: boolean;
   isExpanded: boolean;
   showYouTubeEmbed: boolean;
-  isBackgroundAudioActive: boolean;
   sleepTimer: SleepTimerConfig;
   playTrack: (track: Track, newQueue?: Track[]) => void;
   togglePlayPause: () => void;
@@ -48,7 +46,6 @@ interface PlayerContextType {
   setVolumeLevel: (level: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
-  setShuffleMode: (mode: 'off' | 'standard' | 'smart') => void;
   cycleRepeatMode: () => void;
   playNext: () => void;
   playPrevious: () => void;
@@ -81,19 +78,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
-  const [shuffleMode, setShuffleModeState] = useState<'off' | 'standard' | 'smart'>(() => {
+  const [shuffle, setShuffle] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('viora_shuffle_mode');
-      if (saved === 'standard' || saved === 'smart' || saved === 'off') return saved;
-      return localStorage.getItem('viora_shuffle') === 'true' ? 'smart' : 'off';
+      return localStorage.getItem('viora_shuffle') === 'true';
     } catch {
-      return 'off';
+      return false;
     }
   });
-
-  const shuffle = shuffleMode !== 'off';
-  const [isBackgroundAudioActive] = useState(true);
-  const wakeLockRef = useRef<any>(null);
   const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>(() => {
     try {
       const saved = localStorage.getItem('viora_repeat');
@@ -272,54 +263,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [isPlaying, playbackMode]);
-
-  // Android Screen Wake Lock API: prevents device sleep and keeps audio focus
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
-
-    if (isPlaying) {
-      (navigator as any).wakeLock
-        ?.request('screen')
-        .then((lock: any) => {
-          wakeLockRef.current = lock;
-        })
-        .catch(() => {});
-    } else {
-      if (wakeLockRef.current) {
-        wakeLockRef.current.release().catch(() => {});
-        wakeLockRef.current = null;
-      }
-    }
-
-    return () => {
-      if (wakeLockRef.current) {
-        wakeLockRef.current.release().catch(() => {});
-        wakeLockRef.current = null;
-      }
-    };
-  }, [isPlaying]);
-
-  // Handle media action events from Service Worker (Notification shade controls on Android web)
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
-
-    const handleServiceWorkerMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'VIORA_MEDIA_ACTION') {
-        if (event.data.action === 'playpause') {
-          togglePlayPause();
-        } else if (event.data.action === 'next') {
-          playNext();
-        } else if (event.data.action === 'prev') {
-          playPrevious();
-        }
-      }
-    };
-
-    navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
-    return () => {
-      navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage);
-    };
-  }, [togglePlayPause, playNext, playPrevious]);
 
   // Update browser tab title dynamically
   useEffect(() => {
@@ -661,23 +604,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const setShuffleMode = (mode: 'off' | 'standard' | 'smart') => {
-    setShuffleModeState(mode);
-    try {
-      localStorage.setItem('viora_shuffle_mode', mode);
-      localStorage.setItem('viora_shuffle', String(mode !== 'off'));
-    } catch {
-      // ignore
-    }
-  };
-
   const toggleShuffle = () => {
-    setShuffleModeState((prev) => {
-      const next: 'off' | 'standard' | 'smart' =
-        prev === 'off' ? 'standard' : prev === 'standard' ? 'smart' : 'off';
+    setShuffle((prev) => {
+      const next = !prev;
       try {
-        localStorage.setItem('viora_shuffle_mode', next);
-        localStorage.setItem('viora_shuffle', String(next !== 'off'));
+        localStorage.setItem('viora_shuffle', String(next));
       } catch {
         // ignore
       }
@@ -916,122 +847,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     autoFetchAndPlayNextRecommendation();
   };
 
-  // Smart Shuffle: Uses listener history (favorites, most played, play events) and current mood patterns
-  // to dynamically prioritize songs that match the active listening vibe with temperature-weighted randomness
-  const pickNextTrackIndexWithSmartShuffle = (
-    currentQueue: Track[],
-    currentIndex: number,
-    current: Track | null
-  ): number => {
-    if (currentQueue.length <= 1) return 0;
-
-    const candidateIndices = currentQueue
-      .map((_, i) => i)
-      .filter((i) => i !== currentIndex);
-
-    if (candidateIndices.length === 1) return candidateIndices[0];
-
-    // 1. Extract active mood pattern from current song & recent session
-    const currentMoods = current?.moods?.map((m) => m.toLowerCase()) || [];
-    const currentGenre = current?.genre?.toLowerCase() || '';
-    const currentArtist = current?.artist?.toLowerCase() || '';
-    const currentLang = current?.language?.toLowerCase() || '';
-
-    // Cluster moods from the last 3 play events
-    const recentPlayMoods = playEvents.slice(0, 3).flatMap((e) => {
-      const match = VERIFIED_CATALOG.find((t) => t.title.toLowerCase() === e.title.toLowerCase());
-      return match?.moods?.map((m) => m.toLowerCase()) || [];
-    });
-    const combinedMoodPattern = new Set([...currentMoods, ...recentPlayMoods]);
-
-    // Recency penalty to prevent immediate repetition within the last 8 played tracks
-    const recentPlayKeys = new Set(
-      playEvents.slice(0, 8).map((e) => e.title.toLowerCase())
-    );
-
-    // Time-of-day vibe pattern
-    const hour = new Date().getHours();
-    const timeBasedMoods =
-      hour >= 5 && hour < 12
-        ? ['acoustic', 'calm', 'melody', 'morning', 'focus']
-        : hour >= 12 && hour < 18
-        ? ['upbeat', 'workout', 'motivation', 'dance', 'happy', 'party']
-        : ['night drive', 'romantic', 'emotional', 'calm', 'lo-fi', 'chill'];
-
-    // 2. Score candidate tracks
-    const scoredCandidates = candidateIndices.map((idx) => {
-      const cand = currentQueue[idx];
-      let score = 10; // baseline
-
-      const cMoods = cand.moods?.map((m) => m.toLowerCase()) || [];
-      const cGenre = cand.genre?.toLowerCase() || '';
-      const cArtist = cand.artist?.toLowerCase() || '';
-      const cLang = cand.language?.toLowerCase() || '';
-      const cTitle = cand.title.toLowerCase();
-
-      // A. Mood pattern alignment
-      const matchingMoodCount = cMoods.filter((m) => combinedMoodPattern.has(m)).length;
-      score += matchingMoodCount * 8;
-
-      // Time-of-day alignment
-      const timeMatches = cMoods.filter((m) => timeBasedMoods.includes(m)).length;
-      score += timeMatches * 4;
-
-      // B. Genre alignment
-      if (cGenre && currentGenre && cGenre === currentGenre) {
-        score += 6;
-      }
-
-      // C. Language continuity
-      if (cLang && currentLang && cLang === currentLang) {
-        score += 5;
-      }
-
-      // D. Artist affinity / connection
-      if (cArtist && currentArtist && cArtist === currentArtist) {
-        score += 7;
-      }
-
-      // E. Listener history: Favorites
-      const isFav = favorites.some((f) => f.title.toLowerCase() === cTitle);
-      if (isFav) score += 6;
-
-      // F. Listener history: Most Played Replay habits
-      const mostPlayed = mostPlayedTracks.find((m) => m.title.toLowerCase() === cTitle);
-      if (mostPlayed) {
-        score += Math.min(10, (mostPlayed.count || 1) * 2);
-      }
-
-      // G. Fatigue prevention (penalize recently played songs)
-      if (recentPlayKeys.has(cTitle)) {
-        score -= 20;
-      }
-
-      // Ensure positive score
-      score = Math.max(1, score);
-
-      return { index: idx, score };
-    });
-
-    // 3. Temperature-scaled selection
-    const temperature = 0.5;
-    const maxScore = Math.max(...scoredCandidates.map((c) => c.score));
-    const expWeights = scoredCandidates.map((c) =>
-      Math.exp((c.score - maxScore) / (maxScore * temperature || 1))
-    );
-    const totalWeight = expWeights.reduce((acc, w) => acc + w, 0);
-
-    let randomVal = Math.random() * totalWeight;
-    for (let i = 0; i < scoredCandidates.length; i++) {
-      randomVal -= expWeights[i];
-      if (randomVal <= 0) {
-        return scoredCandidates[i].index;
-      }
-    }
-
-    return scoredCandidates[0].index;
-  };
-
   const playNext = () => {
     if (queue.length === 0) {
       autoFetchAndPlayNextRecommendation();
@@ -1040,9 +855,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     let nextIdx: number;
 
-    if (shuffleMode === 'smart') {
-      nextIdx = pickNextTrackIndexWithSmartShuffle(queue, queueIndex, currentTrack);
-    } else if (shuffleMode === 'standard') {
+    if (shuffle) {
       // Pick random track from queue (different from current if queue > 1)
       if (queue.length > 1) {
         const otherIndices = queue.map((_, i) => i).filter((i) => i !== queueIndex);
@@ -1092,9 +905,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (queue.length === 0) return;
 
     let prevIdx: number;
-    if (shuffleMode === 'smart') {
-      prevIdx = pickNextTrackIndexWithSmartShuffle(queue, queueIndex, currentTrack);
-    } else if (shuffleMode === 'standard') {
+    if (shuffle) {
       if (queue.length > 1) {
         const otherIndices = queue.map((_, i) => i).filter((i) => i !== queueIndex);
         prevIdx = otherIndices[Math.floor(Math.random() * otherIndices.length)];
@@ -1403,7 +1214,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         volume,
         isMuted,
         shuffle,
-        shuffleMode,
         repeatMode,
         queue,
         queueIndex,
@@ -1411,7 +1221,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isBuffering,
         isExpanded,
         showYouTubeEmbed,
-        isBackgroundAudioActive,
         videoContainerState,
         setVideoContainerState,
         isResolvingVideo,
@@ -1423,7 +1232,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setVolumeLevel,
         toggleMute,
         toggleShuffle,
-        setShuffleMode,
         cycleRepeatMode,
         playNext,
         playPrevious,
