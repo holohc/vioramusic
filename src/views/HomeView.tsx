@@ -31,7 +31,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onTriggerVioraPrompt,
 }) => {
   const { user, userProfile } = useAuth();
-  const { playTrack } = usePlayer();
+  const { playTrack, analyzeAndPlayUserTaste, isAnalyzingTaste } = usePlayer();
   const {
     favorites,
     playlists,
@@ -234,22 +234,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
             "Find your sound. Let Viora understand." Discover music by era, lyric fragments, composer, or mood with real-time intelligent music exploration.
           </p>
 
-          {/* Quick Voice / Text Ask Viora Trigger */}
+          {/* Quick Voice / Text Ask Viora Trigger & Play My Taste */}
           <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center space-y-2 sm:space-y-0 sm:space-x-3">
             <button
-              onClick={() => onNavigate('viora')}
-              className="flex items-center justify-center space-x-2.5 px-6 py-3.5 rounded-2xl bg-white text-black hover:bg-zinc-200 text-sm font-semibold shadow-lg shadow-white/10 active:scale-95 transition-all"
+              onClick={() => analyzeAndPlayUserTaste()}
+              disabled={isAnalyzingTaste}
+              className="flex items-center justify-center space-x-2.5 px-6 py-3.5 rounded-2xl bg-white text-black hover:bg-zinc-200 text-sm font-semibold shadow-lg shadow-white/10 active:scale-95 transition-all group"
             >
-              <Sparkles className="w-4 h-4 text-black" />
-              <span>Ask Viora Anything</span>
+              {isAnalyzingTaste ? (
+                <RotateCw className="w-4 h-4 animate-spin text-black" />
+              ) : (
+                <Radio className="w-4 h-4 text-black group-hover:scale-110 transition-transform" />
+              )}
+              <span>{isAnalyzingTaste ? 'Analyzing Taste...' : 'Play My Taste'}</span>
+            </button>
+
+            <button
+              onClick={() => onNavigate('viora')}
+              className="flex items-center justify-center space-x-2.5 px-5 py-3.5 rounded-2xl bg-white/[0.08] hover:bg-white/15 text-white border border-white/15 text-sm font-semibold active:scale-95 transition-all"
+            >
+              <Sparkles className="w-4 h-4 text-white" />
+              <span>Ask Viora</span>
             </button>
 
             <button
               onClick={onOpenVoiceSearch}
-              className="flex items-center justify-center space-x-2 px-5 py-3.5 rounded-2xl bg-white/[0.05] hover:bg-white/10 text-white border border-white/10 text-sm font-medium transition-all"
+              className="flex items-center justify-center space-x-2 px-4 py-3.5 rounded-2xl bg-white/[0.05] hover:bg-white/10 text-white border border-white/10 text-sm font-medium transition-all"
             >
               <Headphones className="w-4 h-4 text-white" />
-              <span>Voice Search</span>
+              <span>Voice</span>
               <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-zinc-300 font-mono">V</kbd>
             </button>
           </div>

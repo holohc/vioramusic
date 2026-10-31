@@ -32,6 +32,7 @@ interface PlayerContextType {
   volume: number;
   isMuted: boolean;
   shuffle: boolean;
+  shuffleMode: 'off' | 'standard' | 'smart';
   repeatMode: 'off' | 'all' | 'one';
   queue: Track[];
   queueIndex: number;
@@ -39,6 +40,7 @@ interface PlayerContextType {
   isBuffering: boolean;
   isExpanded: boolean;
   showYouTubeEmbed: boolean;
+  isBackgroundAudioActive: boolean;
   sleepTimer: SleepTimerConfig;
   playTrack: (track: Track, newQueue?: Track[]) => void;
   togglePlayPause: () => void;
@@ -46,6 +48,7 @@ interface PlayerContextType {
   setVolumeLevel: (level: number) => void;
   toggleMute: () => void;
   toggleShuffle: () => void;
+  setShuffleMode: (mode: 'off' | 'standard' | 'smart') => void;
   cycleRepeatMode: () => void;
   playNext: () => void;
   playPrevious: () => void;
@@ -63,6 +66,8 @@ interface PlayerContextType {
   pauseSleepTimer: () => void;
   resumeSleepTimer: () => void;
   isAutoplayLoading: boolean;
+  analyzeAndPlayUserTaste: (moodPreference?: string) => Promise<void>;
+  isAnalyzingTaste: boolean;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -76,13 +81,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
-  const [shuffle, setShuffle] = useState<boolean>(() => {
+  const [shuffleMode, setShuffleModeState] = useState<'off' | 'standard' | 'smart'>(() => {
     try {
-      return localStorage.getItem('viora_shuffle') === 'true';
+      const saved = localStorage.getItem('viora_shuffle_mode');
+      if (saved === 'standard' || saved === 'smart' || saved === 'off') return saved;
+      return localStorage.getItem('viora_shuffle') === 'true' ? 'smart' : 'off';
     } catch {
-      return false;
+      return 'off';
     }
   });
+
+  const shuffle = shuffleMode !== 'off';
+  const [isBackgroundAudioActive] = useState(true);
+  const wakeLockRef = useRef<any>(null);
   const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>(() => {
     try {
       const saved = localStorage.getItem('viora_repeat');
@@ -102,6 +113,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [videoContainerState, setVideoContainerState] = useState<'closed' | 'minimized' | 'theater' | 'fullscreen'>('minimized');
   const [isResolvingVideo, setIsResolvingVideo] = useState(false);
   const [isAutoplayLoading, setIsAutoplayLoading] = useState(false);
+  const [isAnalyzingTaste, setIsAnalyzingTaste] = useState(false);
 
   // Sleep Timer strictly OFF by default
   const [sleepTimer, setSleepTimer] = useState<SleepTimerConfig>({
@@ -115,6 +127,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const silentKeepAliveRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const keepAliveOscillatorRef = useRef<OscillatorNode | null>(null);
   const lastDeviceSyncRef = useRef<number>(0);
   const playDurationTrackedRef = useRef<number>(0);
   const lastPlayEventLoggedRef = useRef<string | null>(null);
@@ -190,6 +204,123 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, []);
 
+  // Web Audio keepalive engine for unrestricted mobile background playback
+  const unlockAudioContext = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+
+      if (!keepAliveOscillatorRef.current && ctx.state === 'running') {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(25, ctx.currentTime);
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        keepAliveOscillatorRef.current = osc;
+      }
+    } catch {
+      // AudioContext fallback
+    }
+  };
+
+  // Continuous background audio keepalive & visibility monitor (Android Chrome / Mobile Safari)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (isPlaying) {
+          silentKeepAliveRef.current?.play().catch(() => {});
+          if (audioCtxRef.current?.state === 'suspended') {
+            audioCtxRef.current.resume().catch(() => {});
+          }
+        }
+      } else {
+        if (isPlaying) {
+          silentKeepAliveRef.current?.play().catch(() => {});
+          if (playbackMode === 'licensed_audio') {
+            if (audioElementRef.current?.paused) {
+              audioElementRef.current.play().catch(() => {});
+            }
+          } else {
+            const player = window.__viora_yt_player;
+            if (player && typeof player.getPlayerState === 'function') {
+              try {
+                if (player.getPlayerState() === 2) {
+                  player.playVideo();
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isPlaying, playbackMode]);
+
+  // Android Screen Wake Lock API: prevents device sleep and keeps audio focus
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+
+    if (isPlaying) {
+      (navigator as any).wakeLock
+        ?.request('screen')
+        .then((lock: any) => {
+          wakeLockRef.current = lock;
+        })
+        .catch(() => {});
+    } else {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    }
+
+    return () => {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    };
+  }, [isPlaying]);
+
+  // Handle media action events from Service Worker (Notification shade controls on Android web)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'VIORA_MEDIA_ACTION') {
+        if (event.data.action === 'playpause') {
+          togglePlayPause();
+        } else if (event.data.action === 'next') {
+          playNext();
+        } else if (event.data.action === 'prev') {
+          playPrevious();
+        }
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
+    return () => {
+      navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage);
+    };
+  }, [togglePlayPause, playNext, playPrevious]);
+
   // Update browser tab title dynamically
   useEffect(() => {
     if (currentTrack && isPlaying) {
@@ -264,8 +395,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         onSeekTo: (seconds) => seekTo(seconds),
       });
 
-      // Show notification on track change
-      showTrackNotification(currentTrack, isPlaying);
+      // Show notification on track change with interactive playback controls
+      showTrackNotification(currentTrack, isPlaying, () => togglePlayPause(), () => playNext());
     }
   }, [currentTrack?.id, isPlaying]);
 
@@ -366,6 +497,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playPlayback = () => {
+    unlockAudioContext();
     requestNotificationPermission();
     silentKeepAliveRef.current?.play().catch(() => {});
 
@@ -385,6 +517,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
+    unlockAudioContext();
     silentKeepAliveRef.current?.play().catch(() => {});
     playDurationTrackedRef.current = 0;
     setCurrentTime(0);
@@ -461,6 +594,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const togglePlayPause = () => {
+    unlockAudioContext();
     if (!currentTrack) return;
     if (isPlaying) {
       pausePlayback();
@@ -527,11 +661,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  const setShuffleMode = (mode: 'off' | 'standard' | 'smart') => {
+    setShuffleModeState(mode);
+    try {
+      localStorage.setItem('viora_shuffle_mode', mode);
+      localStorage.setItem('viora_shuffle', String(mode !== 'off'));
+    } catch {
+      // ignore
+    }
+  };
+
   const toggleShuffle = () => {
-    setShuffle((prev) => {
-      const next = !prev;
+    setShuffleModeState((prev) => {
+      const next: 'off' | 'standard' | 'smart' =
+        prev === 'off' ? 'standard' : prev === 'standard' ? 'smart' : 'off';
       try {
-        localStorage.setItem('viora_shuffle', String(next));
+        localStorage.setItem('viora_shuffle_mode', next);
+        localStorage.setItem('viora_shuffle', String(next !== 'off'));
       } catch {
         // ignore
       }
@@ -770,6 +916,122 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     autoFetchAndPlayNextRecommendation();
   };
 
+  // Smart Shuffle: Uses listener history (favorites, most played, play events) and current mood patterns
+  // to dynamically prioritize songs that match the active listening vibe with temperature-weighted randomness
+  const pickNextTrackIndexWithSmartShuffle = (
+    currentQueue: Track[],
+    currentIndex: number,
+    current: Track | null
+  ): number => {
+    if (currentQueue.length <= 1) return 0;
+
+    const candidateIndices = currentQueue
+      .map((_, i) => i)
+      .filter((i) => i !== currentIndex);
+
+    if (candidateIndices.length === 1) return candidateIndices[0];
+
+    // 1. Extract active mood pattern from current song & recent session
+    const currentMoods = current?.moods?.map((m) => m.toLowerCase()) || [];
+    const currentGenre = current?.genre?.toLowerCase() || '';
+    const currentArtist = current?.artist?.toLowerCase() || '';
+    const currentLang = current?.language?.toLowerCase() || '';
+
+    // Cluster moods from the last 3 play events
+    const recentPlayMoods = playEvents.slice(0, 3).flatMap((e) => {
+      const match = VERIFIED_CATALOG.find((t) => t.title.toLowerCase() === e.title.toLowerCase());
+      return match?.moods?.map((m) => m.toLowerCase()) || [];
+    });
+    const combinedMoodPattern = new Set([...currentMoods, ...recentPlayMoods]);
+
+    // Recency penalty to prevent immediate repetition within the last 8 played tracks
+    const recentPlayKeys = new Set(
+      playEvents.slice(0, 8).map((e) => e.title.toLowerCase())
+    );
+
+    // Time-of-day vibe pattern
+    const hour = new Date().getHours();
+    const timeBasedMoods =
+      hour >= 5 && hour < 12
+        ? ['acoustic', 'calm', 'melody', 'morning', 'focus']
+        : hour >= 12 && hour < 18
+        ? ['upbeat', 'workout', 'motivation', 'dance', 'happy', 'party']
+        : ['night drive', 'romantic', 'emotional', 'calm', 'lo-fi', 'chill'];
+
+    // 2. Score candidate tracks
+    const scoredCandidates = candidateIndices.map((idx) => {
+      const cand = currentQueue[idx];
+      let score = 10; // baseline
+
+      const cMoods = cand.moods?.map((m) => m.toLowerCase()) || [];
+      const cGenre = cand.genre?.toLowerCase() || '';
+      const cArtist = cand.artist?.toLowerCase() || '';
+      const cLang = cand.language?.toLowerCase() || '';
+      const cTitle = cand.title.toLowerCase();
+
+      // A. Mood pattern alignment
+      const matchingMoodCount = cMoods.filter((m) => combinedMoodPattern.has(m)).length;
+      score += matchingMoodCount * 8;
+
+      // Time-of-day alignment
+      const timeMatches = cMoods.filter((m) => timeBasedMoods.includes(m)).length;
+      score += timeMatches * 4;
+
+      // B. Genre alignment
+      if (cGenre && currentGenre && cGenre === currentGenre) {
+        score += 6;
+      }
+
+      // C. Language continuity
+      if (cLang && currentLang && cLang === currentLang) {
+        score += 5;
+      }
+
+      // D. Artist affinity / connection
+      if (cArtist && currentArtist && cArtist === currentArtist) {
+        score += 7;
+      }
+
+      // E. Listener history: Favorites
+      const isFav = favorites.some((f) => f.title.toLowerCase() === cTitle);
+      if (isFav) score += 6;
+
+      // F. Listener history: Most Played Replay habits
+      const mostPlayed = mostPlayedTracks.find((m) => m.title.toLowerCase() === cTitle);
+      if (mostPlayed) {
+        score += Math.min(10, (mostPlayed.count || 1) * 2);
+      }
+
+      // G. Fatigue prevention (penalize recently played songs)
+      if (recentPlayKeys.has(cTitle)) {
+        score -= 20;
+      }
+
+      // Ensure positive score
+      score = Math.max(1, score);
+
+      return { index: idx, score };
+    });
+
+    // 3. Temperature-scaled selection
+    const temperature = 0.5;
+    const maxScore = Math.max(...scoredCandidates.map((c) => c.score));
+    const expWeights = scoredCandidates.map((c) =>
+      Math.exp((c.score - maxScore) / (maxScore * temperature || 1))
+    );
+    const totalWeight = expWeights.reduce((acc, w) => acc + w, 0);
+
+    let randomVal = Math.random() * totalWeight;
+    for (let i = 0; i < scoredCandidates.length; i++) {
+      randomVal -= expWeights[i];
+      if (randomVal <= 0) {
+        return scoredCandidates[i].index;
+      }
+    }
+
+    return scoredCandidates[0].index;
+  };
+
   const playNext = () => {
     if (queue.length === 0) {
       autoFetchAndPlayNextRecommendation();
@@ -778,7 +1040,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     let nextIdx: number;
 
-    if (shuffle) {
+    if (shuffleMode === 'smart') {
+      nextIdx = pickNextTrackIndexWithSmartShuffle(queue, queueIndex, currentTrack);
+    } else if (shuffleMode === 'standard') {
       // Pick random track from queue (different from current if queue > 1)
       if (queue.length > 1) {
         const otherIndices = queue.map((_, i) => i).filter((i) => i !== queueIndex);
@@ -828,7 +1092,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (queue.length === 0) return;
 
     let prevIdx: number;
-    if (shuffle) {
+    if (shuffleMode === 'smart') {
+      prevIdx = pickNextTrackIndexWithSmartShuffle(queue, queueIndex, currentTrack);
+    } else if (shuffleMode === 'standard') {
       if (queue.length > 1) {
         const otherIndices = queue.map((_, i) => i).filter((i) => i !== queueIndex);
         prevIdx = otherIndices[Math.floor(Math.random() * otherIndices.length)];
@@ -995,6 +1261,138 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  // Deep multi-dimensional taste analyzer & radio engine
+  const analyzeAndPlayUserTaste = async (moodPreference?: string): Promise<void> => {
+    setIsAnalyzingTaste(true);
+    unlockAudioContext();
+    requestNotificationPermission();
+
+    try {
+      const storedLang = localStorage.getItem('viora_recent_language') || 'Tamil';
+      const userLangs = ['Tamil', 'English', 'Hindi', 'Telugu'];
+
+      // 1. Synthesize multi-dimensional acoustic profile from local state
+      const favSummaries = favorites.map((f) => ({
+        title: f.title,
+        artist: f.artist,
+        language: f.language,
+        genre: f.genre,
+      }));
+
+      const mostPlayedSummaries = mostPlayedTracks.map((m) => {
+        const cat = VERIFIED_CATALOG.find((t) => t.id === m.trackKey || t.title.toLowerCase() === m.title.toLowerCase());
+        return {
+          title: m.title,
+          artist: m.artist,
+          language: cat?.language || storedLang,
+          genre: cat?.genre || 'Melody',
+          playCount: m.count,
+        };
+      });
+
+      // Calculate genre and artist affinities
+      const langCounts: Record<string, number> = {};
+      const genreCounts: Record<string, number> = {};
+      const artistCounts: Record<string, number> = {};
+
+      favorites.forEach((item) => {
+        if (item.language) langCounts[item.language] = (langCounts[item.language] || 0) + 3;
+        if (item.genre) genreCounts[item.genre] = (genreCounts[item.genre] || 0) + 2;
+        if (item.artist) artistCounts[item.artist] = (artistCounts[item.artist] || 0) + 3;
+      });
+
+      mostPlayedTracks.forEach((item) => {
+        const cat = VERIFIED_CATALOG.find((t) => t.id === item.trackKey || t.title.toLowerCase() === item.title.toLowerCase());
+        const lang = cat?.language;
+        const genre = cat?.genre;
+        if (lang) langCounts[lang] = (langCounts[lang] || 0) + item.count;
+        if (genre) genreCounts[genre] = (genreCounts[genre] || 0) + item.count;
+        if (item.artist) artistCounts[item.artist] = (artistCounts[item.artist] || 0) + item.count * 2;
+      });
+
+      const topGenres = Object.entries(genreCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([g]) => g)
+        .slice(0, 3);
+
+      // 2. Query Gemini Discovery API first with 3.5s timeout
+      let tasteTracks: Track[] = [];
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+        const res = await apiFetch('/api/music/weekly-discovery', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            favorites: favSummaries,
+            mostPlayed: mostPlayedSummaries,
+            userLanguages: userLangs,
+            preferredGenres: topGenres,
+            mood: moodPreference,
+          }),
+        });
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+            tasteTracks = data.tracks;
+          }
+        }
+      } catch (err) {
+        console.warn('Taste analysis server fetch timed out or offline, applying client-side scoring:', err);
+      }
+
+      // 3. Robust client-side affinity scoring over catalog for instantaneous fallback
+      if (tasteTracks.length === 0) {
+        const candidates = [...VERIFIED_CATALOG];
+        const scored = candidates.map((cand) => {
+          let score = 0;
+          const cLang = cand.language?.toLowerCase() || '';
+          const cGenre = cand.genre?.toLowerCase() || '';
+          const cMoods = cand.moods?.map((m) => m.toLowerCase()) || [];
+
+          if (cLang === storedLang.toLowerCase()) score += 8;
+          else if (langCounts[cand.language]) score += Math.min(10, langCounts[cand.language] * 2);
+
+          if (topGenres.some((g) => g.toLowerCase() === cGenre)) score += 6;
+          if (artistCounts[cand.artist]) score += Math.min(12, artistCounts[cand.artist] * 2);
+
+          if (moodPreference && cMoods.includes(moodPreference.toLowerCase())) score += 7;
+
+          // Mix favorites with fresh discovery
+          const isFav = favorites.some((f) => f.title.toLowerCase() === cand.title.toLowerCase());
+          if (isFav) score += 4;
+
+          const isPlayed = mostPlayedTracks.some((m) => m.title.toLowerCase() === cand.title.toLowerCase());
+          if (isPlayed) score += 3;
+
+          // Add slight diversity jitter so each session feels freshly tuned
+          score += Math.random() * 2.5;
+
+          return { track: cand, score };
+        });
+
+        scored.sort((a, b) => b.score - a.score);
+        tasteTracks = scored.slice(0, 10).map((s) => s.track);
+      }
+
+      // 4. Immediately trigger playback with the curated taste queue
+      if (tasteTracks.length > 0) {
+        playTrack(tasteTracks[0], tasteTracks);
+      }
+    } catch (err) {
+      console.error('analyzeAndPlayUserTaste error:', err);
+      if (VERIFIED_CATALOG.length > 0) {
+        playTrack(VERIFIED_CATALOG[0]);
+      }
+    } finally {
+      setIsAnalyzingTaste(false);
+    }
+  };
+
   return (
     <PlayerContext.Provider
       value={{
@@ -1005,6 +1403,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         volume,
         isMuted,
         shuffle,
+        shuffleMode,
         repeatMode,
         queue,
         queueIndex,
@@ -1012,6 +1411,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isBuffering,
         isExpanded,
         showYouTubeEmbed,
+        isBackgroundAudioActive,
         videoContainerState,
         setVideoContainerState,
         isResolvingVideo,
@@ -1023,6 +1423,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setVolumeLevel,
         toggleMute,
         toggleShuffle,
+        setShuffleMode,
         cycleRepeatMode,
         playNext,
         playPrevious,
@@ -1036,6 +1437,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pauseSleepTimer,
         resumeSleepTimer,
         isAutoplayLoading,
+        analyzeAndPlayUserTaste,
+        isAnalyzingTaste,
       }}
     >
       {children}

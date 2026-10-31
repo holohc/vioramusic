@@ -37,18 +37,28 @@ export function showTrackNotification(
 
   try {
     const title = `${isPlaying ? '▶' : '⏸'} ${track.title}`;
-    const options: NotificationOptions = {
+    const options: any = {
       body: `${track.artist} • ${track.album || track.language || 'Viora+Music'}`,
       icon: track.coverUrl,
       tag: 'viora-music-playback',
       silent: true,
       badge: track.coverUrl,
+      actions: [
+        { action: 'playpause', title: isPlaying ? '⏸ Pause' : '▶ Play' },
+        { action: 'next', title: '⏭ Next' },
+      ],
     };
 
     currentNotification = new Notification(title, options);
 
-    currentNotification.onclick = () => {
-      window.focus();
+    currentNotification.onclick = (event: any) => {
+      if (event?.action === 'playpause' && onPlayPause) {
+        onPlayPause();
+      } else if (event?.action === 'next' && onNext) {
+        onNext();
+      } else {
+        window.focus();
+      }
     };
   } catch (err) {
     console.warn('Track notification error:', err);
@@ -76,7 +86,7 @@ export function updateMediaSession(
     return;
   }
 
-  // 1. Update Metadata
+  // 1. Update Metadata (Native Lock Screen & Notification Center)
   navigator.mediaSession.metadata = new MediaMetadata({
     title: track.title,
     artist: track.artist,
@@ -92,7 +102,7 @@ export function updateMediaSession(
   // 2. Playback state
   navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
 
-  // 3. Position state
+  // 3. Position state (Scrubbing on lock screen)
   if (
     duration > 0 &&
     typeof currentTime === 'number' &&
@@ -110,10 +120,11 @@ export function updateMediaSession(
     }
   }
 
-  // 4. Action Handlers
+  // 4. Action Handlers (Notification Music Controls)
   try {
     navigator.mediaSession.setActionHandler('play', actions.onPlay);
     navigator.mediaSession.setActionHandler('pause', actions.onPause);
+    navigator.mediaSession.setActionHandler('stop', actions.onPause);
     navigator.mediaSession.setActionHandler('previoustrack', actions.onPrevious);
     navigator.mediaSession.setActionHandler('nexttrack', actions.onNext);
     navigator.mediaSession.setActionHandler('seekto', (details) => {

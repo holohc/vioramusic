@@ -60,6 +60,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     playTrack,
     resolveAndPlay,
     isResolvingVideo,
+    analyzeAndPlayUserTaste,
+    isAnalyzingTaste,
   } = usePlayer();
 
   const { favorites, recentlyPlayedTracks } = useLibrary();
@@ -407,6 +409,21 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Favorites, Shortcuts Hint & Google Profile */}
         <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
+          {/* 1-Tap Play My Taste (Taste Radio) */}
+          <button
+            onClick={() => analyzeAndPlayUserTaste()}
+            disabled={isAnalyzingTaste}
+            className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/20 border border-white/20 text-white transition-all shadow-sm group"
+            title="Analyze user taste & play continuous personalized music"
+          >
+            {isAnalyzingTaste ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+            ) : (
+              <Radio className="w-3.5 h-3.5 text-white group-hover:scale-110 transition-transform" />
+            )}
+            <span className="hidden sm:inline-block text-xs font-semibold">Taste Radio</span>
+          </button>
+
           {/* Favorites Quick Button */}
           <button
             onClick={() => onNavigate('favorites')}
