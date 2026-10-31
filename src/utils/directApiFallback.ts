@@ -148,6 +148,78 @@ export async function directClientYouTubeSearch(
   }
 }
 
+/**
+ * Searches YouTube Data API directly from client returning up to 8 real playable tracks (0ms backend latency)
+ */
+export async function directClientYouTubeSearchList(
+  query: string,
+  language = 'Music'
+): Promise<Track[]> {
+  const clean = query.trim();
+  if (!clean) return [];
+
+  const directId = extractDirectYouTubeVideoId(clean);
+  if (directId) {
+    return [
+      {
+        id: `yt-${directId}`,
+        title: clean.length < 50 ? clean : 'YouTube Video',
+        artist: 'Official Audio',
+        duration: 240,
+        language: language || 'Global',
+        genre: 'Music',
+        moods: ['Flow'],
+        provider: 'youtube',
+        providerId: directId,
+        coverUrl: `https://img.youtube.com/vi/${directId}/hqdefault.jpg`,
+      },
+    ];
+  }
+
+  const endpoint = `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=8&q=${encodeURIComponent(
+    `${clean} official song audio`
+  )}&type=video&videoEmbeddable=true&key=${EMBEDDED_YOUTUBE_API_KEY}`;
+
+  try {
+    const res = await fetch(endpoint, { method: 'GET', headers: { Accept: 'application/json' } });
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    if (!data.items || !Array.isArray(data.items)) return [];
+
+    const tracks: Track[] = [];
+    for (const item of data.items) {
+      const videoId = item.id?.videoId;
+      if (!videoId) continue;
+      const snippet = item.snippet || {};
+      const title = snippet.title ? decodeHtmlEntities(snippet.title) : clean;
+      const channelTitle = snippet.channelTitle ? decodeHtmlEntities(snippet.channelTitle) : 'Artist';
+      const thumbnail =
+        snippet.thumbnails?.high?.url ||
+        snippet.thumbnails?.medium?.url ||
+        `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+
+      tracks.push({
+        id: `yt-${videoId}`,
+        title,
+        artist: channelTitle,
+        duration: 240,
+        language: language || 'Music',
+        genre: 'Soundtrack',
+        moods: ['Acoustic'],
+        provider: 'youtube',
+        providerId: videoId,
+        coverUrl: thumbnail,
+      });
+    }
+
+    return tracks;
+  } catch (err) {
+    console.warn('[Direct YouTube API] search list error:', err);
+    return [];
+  }
+}
+
 function decodeHtmlEntities(str: string): string {
   if (typeof document === 'undefined') return str;
   const txt = document.createElement('textarea');

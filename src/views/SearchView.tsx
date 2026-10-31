@@ -1,11 +1,12 @@
 import { apiFetch } from "../utils/apiClient";
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Track } from '../types';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { TrackCard } from '../components/TrackCard';
 import { TrackItem } from '../components/TrackItem';
 import { VERIFIED_CATALOG } from '../../server/musicCatalog';
+import { directClientYouTubeSearchList } from '../utils/directApiFallback';
 import {
   Search,
   Mic,
@@ -21,6 +22,8 @@ import {
   Globe,
   Music2,
   TrendingUp,
+  Heart,
+  Plus,
 } from 'lucide-react';
 
 interface SearchViewProps {
@@ -36,14 +39,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
   initialQuery = '',
   userLanguages = ['Tamil', 'English', 'Hindi', 'Telugu'],
 }) => {
-  const { recentSearches, addRecentSearch, clearRecentSearches, mostPlayedLanguages } = useLibrary();
-  const { resolveAndPlay, isResolvingVideo, playTrack } = usePlayer();
+  const { recentSearches, addRecentSearch, clearRecentSearches, mostPlayedLanguages, isFavorite, toggleFavorite } = useLibrary();
+  const { resolveAndPlay, isResolvingVideo, playTrack, addToQueue } = usePlayer();
 
   const [query, setQuery] = useState(initialQuery);
-  const [results, setResults] = useState<Track[]>(() => VERIFIED_CATALOG.slice(0, 20));
+  const [liveApiResults, setLiveApiResults] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [instantResolving, setInstantResolving] = useState(false);
+  const searchAbortControllerRef = useRef<AbortController | null>(null);
 
   // Reorder user languages placing most played language first
   const prioritizedLanguages = useMemo(() => {
@@ -66,109 +70,144 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [genreFilter, setGenreFilter] = useState('All');
   const [versionType, setVersionType] = useState('all');
 
-  useEffect(() => {
-    if (initialQuery) {
-      setQuery(initialQuery);
-      performSearch(initialQuery);
-    } else {
-      performSearch('');
-    }
-  }, [initialQuery]);
+  // =========================================================================
+  // 0ms INSTANT LIVE RELATED SONGS ENGINE (Matches immediately as user types)
+  // =========================================================================
+  const instantLocalMatches = useMemo(() => {
+    const clean = query.trim().toLowerCase();
+    if (!clean) return [];
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      performSearch(query);
-    }, 250);
+    const words = clean.split(/\s+/).filter(Boolean);
 
-    return () => clearTimeout(timer);
-  }, [query, languageFilter, genreFilter, versionType, activeBrowseTab]);
+    return VERIFIED_CATALOG.filter((track) => {
+      const title = track.title.toLowerCase();
+      const artist = track.artist.toLowerCase();
+      const album = (track.album || '').toLowerCase();
+      const language = (track.language || '').toLowerCase();
+      const genre = (track.genre || '').toLowerCase();
+      const lyrics = (track.lyrics || '').toLowerCase();
+      const combined = `${title} ${artist} ${album} ${language} ${genre} ${lyrics}`;
 
-  const performSearch = async (searchTerm: string) => {
-    const cleanSearch = searchTerm.trim().toLowerCase();
+      // Every typed word should be present
+      return words.every((word) => combined.includes(word));
+    }).sort((a, b) => {
+      const aTitle = a.title.toLowerCase();
+      const bTitle = b.title.toLowerCase();
+      if (aTitle.startsWith(clean) && !bTitle.startsWith(clean)) return -1;
+      if (!aTitle.startsWith(clean) && bTitle.startsWith(clean)) return 1;
+      if (aTitle.includes(clean) && !bTitle.includes(clean)) return -1;
+      if (!aTitle.includes(clean) && bTitle.includes(clean)) return 1;
+      return 0;
+    });
+  }, [query]);
 
-    // 1. Instant local catalog filter so music list displays with 0ms lag
-    let localMatches = VERIFIED_CATALOG;
-    if (cleanSearch) {
-      localMatches = VERIFIED_CATALOG.filter(
-        (t) =>
-          t.title.toLowerCase().includes(cleanSearch) ||
-          t.artist.toLowerCase().includes(cleanSearch) ||
-          t.album?.toLowerCase().includes(cleanSearch) ||
-          t.language.toLowerCase().includes(cleanSearch) ||
-          t.genre.toLowerCase().includes(cleanSearch)
-      );
-    } else if (activeBrowseTab !== 'all_popular') {
-      localMatches = VERIFIED_CATALOG.filter(
-        (t) => t.language.toLowerCase() === activeBrowseTab.toLowerCase()
-      );
-    }
-
-    if (languageFilter !== 'All') {
-      localMatches = localMatches.filter(
-        (t) => t.language.toLowerCase() === languageFilter.toLowerCase()
-      );
-    }
-    if (genreFilter !== 'All') {
-      localMatches = localMatches.filter((t) =>
-        t.genre.toLowerCase().includes(genreFilter.toLowerCase())
-      );
-    }
-    if (versionType !== 'all') {
-      localMatches = localMatches.filter((t) => t.versionType === versionType);
-    }
-
-    if (localMatches.length > 0) {
-      setResults(localMatches);
-    }
-
-    // 2. Fetch serverless search API in background for additional dynamic streams
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (cleanSearch) {
-        params.set('q', cleanSearch);
-      } else if (activeBrowseTab !== 'all_popular') {
-        params.set('language', activeBrowseTab);
+  // Combined real-time results (0ms local matches + live YouTube client/server matches)
+  const displayedRelatedTracks = useMemo(() => {
+    const clean = query.trim().toLowerCase();
+    if (!clean) {
+      // When query is empty, filter catalog by active tab & filters
+      let base = VERIFIED_CATALOG;
+      if (activeBrowseTab !== 'all_popular') {
+        base = base.filter((t) => t.language.toLowerCase() === activeBrowseTab.toLowerCase());
       }
-
-      if (languageFilter !== 'All') params.set('language', languageFilter);
-      if (genreFilter !== 'All') params.set('genre', genreFilter);
-      if (versionType !== 'all') params.set('versionType', versionType);
-
-      const res = await apiFetch(`/api/music/search?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        const rawTracks: Track[] = data.tracks || [];
-        const seen = new Set<string>();
-        const combined: Track[] = [];
-
-        // Prioritize dynamic server hits then catalog tracks
-        for (const t of rawTracks) {
-          if (!seen.has(t.id)) {
-            seen.add(t.id);
-            combined.push(t);
-          }
-        }
-        for (const t of localMatches) {
-          if (!seen.has(t.id)) {
-            seen.add(t.id);
-            combined.push(t);
-          }
-        }
-
-        if (combined.length > 0) {
-          setResults(combined);
-        }
-        if (cleanSearch) {
-          addRecentSearch(searchTerm.trim(), 'Music Search');
-        }
+      if (languageFilter !== 'All') {
+        base = base.filter((t) => t.language.toLowerCase() === languageFilter.toLowerCase());
       }
-    } catch (e) {
-      console.warn('Search API request error (fallback applied):', e);
-    } finally {
+      if (genreFilter !== 'All') {
+        base = base.filter((t) => t.genre.toLowerCase().includes(genreFilter.toLowerCase()));
+      }
+      if (versionType !== 'all') {
+        base = base.filter((t) => t.versionType === versionType);
+      }
+      return base;
+    }
+
+    // When query is typed: merge instant local matches with live API results seamlessly
+    const seen = new Set<string>();
+    const merged: Track[] = [];
+
+    for (const t of instantLocalMatches) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        merged.push(t);
+      }
+    }
+
+    for (const t of liveApiResults) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        merged.push(t);
+      }
+    }
+
+    return merged;
+  }, [query, instantLocalMatches, liveApiResults, activeBrowseTab, languageFilter, genreFilter, versionType]);
+
+  // Run fast background live search (both client-side YouTube and server API)
+  useEffect(() => {
+    const cleanSearch = query.trim();
+    if (!cleanSearch) {
+      setLiveApiResults([]);
       setLoading(false);
+      return;
     }
-  };
+
+    if (searchAbortControllerRef.current) {
+      searchAbortControllerRef.current.abort();
+    }
+    const abortCtrl = new AbortController();
+    searchAbortControllerRef.current = abortCtrl;
+
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        // 1. Direct Client-Side YouTube API (0ms server latency, ~150-250ms direct stream query)
+        const clientYtPromise = directClientYouTubeSearchList(cleanSearch, userLanguages[0] || 'Tamil');
+
+        // 2. Serverless search API route
+        const params = new URLSearchParams();
+        params.set('q', cleanSearch);
+        if (languageFilter !== 'All') params.set('language', languageFilter);
+        if (genreFilter !== 'All') params.set('genre', genreFilter);
+        if (versionType !== 'all') params.set('versionType', versionType);
+
+        const serverPromise = apiFetch(`/api/music/search?${params.toString()}`);
+
+        // Await client YouTube results first for instant display
+        const clientResults = await clientYtPromise;
+        if (!abortCtrl.signal.aborted && clientResults && clientResults.length > 0) {
+          setLiveApiResults(clientResults);
+        }
+
+        // Then blend server results if available
+        const serverRes = await serverPromise;
+        if (!abortCtrl.signal.aborted && serverRes.ok) {
+          const data = await serverRes.json();
+          const serverTracks: Track[] = data.tracks || [];
+          if (serverTracks.length > 0) {
+            setLiveApiResults((prev) => {
+              const seenIds = new Set(prev.map((p) => p.id));
+              const extras = serverTracks.filter((t) => !seenIds.has(t.id));
+              return [...prev, ...extras];
+            });
+          }
+        }
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          console.warn('Real-time search error:', err);
+        }
+      } finally {
+        if (!abortCtrl.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }, 120); // Fast 120ms debounce for live typing responsiveness
+
+    return () => {
+      clearTimeout(timer);
+      abortCtrl.abort();
+    };
+  }, [query, languageFilter, genreFilter, versionType, userLanguages]);
 
   const handleInstantPlay = async (targetQuery?: string) => {
     const text = (targetQuery || query).trim();
@@ -185,102 +224,148 @@ export const SearchView: React.FC<SearchViewProps> = ({
     }
   };
 
+  const handleTrackSelect = (track: Track) => {
+    playTrack(track, displayedRelatedTracks);
+    if (query.trim()) {
+      addRecentSearch(query.trim(), 'Music Search');
+    }
+  };
+
   const isBrowsingEmpty = !query.trim();
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-8">
+    <div className="space-y-6 max-w-7xl mx-auto pb-10">
       {/* Search Header - Transparent B&W Minimalism */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center space-x-2.5">
-          <span>Search & Music List</span>
+          <span>Search & Instant Music</span>
           <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-white/10 text-white border border-white/20 font-mono font-medium">
-            Zero-Lag Play
+            Live 0ms Results
           </span>
         </h1>
         <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-          Explore curated music lists, search any song across all languages, and play instantly in background.
+          Type any song name, movie, singer, or lyric. Related songs appear immediately below as you type.
         </p>
       </div>
 
-      {/* Main Search Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleInstantPlay();
-        }}
-        className="relative flex items-center rounded-2xl bg-[#0a0a0c]/90 backdrop-blur-2xl border border-white/15 focus-within:border-white/50 shadow-2xl transition-all p-2"
-      >
-        <Search className="w-5 h-5 text-zinc-400 ml-3 mr-2 flex-shrink-0" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search any song title (e.g. Kannazhaga, Munbe Vaa, Kesariya, Shape of You) or paste YouTube link..."
-          className="flex-1 bg-transparent py-2.5 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none"
-        />
-
-        {query && (
-          <button
-            type="button"
-            onClick={() => setQuery('')}
-            className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors mr-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={onOpenVoiceSearch}
-          className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors mr-1"
-          title="Voice Search"
+      {/* Main Search Bar & Quick Controls */}
+      <div className="space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleInstantPlay();
+          }}
+          className="relative flex items-center rounded-2xl bg-[#0a0a0c]/90 backdrop-blur-2xl border border-white/20 focus-within:border-white shadow-2xl transition-all p-2"
         >
-          <Mic className="w-4 h-4" />
-        </button>
+          <Search className="w-5 h-5 text-zinc-400 ml-3 mr-2 flex-shrink-0" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search any song (e.g. Kannazhaga, Munbe Vaa, Kesariya, Leo, Shape of You)..."
+            className="flex-1 bg-transparent py-2.5 text-sm sm:text-base text-white placeholder:text-zinc-500 outline-none"
+            autoFocus
+          />
 
-        {/* Instant Play Button */}
-        <button
-          type="submit"
-          disabled={!query.trim() || instantResolving || isResolvingVideo}
-          className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 text-black text-xs font-semibold shadow-lg transition-all flex-shrink-0"
-        >
-          {instantResolving || isResolvingVideo ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
-              <span className="hidden sm:inline">Playing...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-3.5 h-3.5" />
-              <Play className="w-3 h-3 fill-current ml-0.5" />
-              <span className="hidden sm:inline">Play Now</span>
-            </>
+          {query && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setLiveApiResults([]);
+              }}
+              className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-colors mr-1"
+              title="Clear search"
+            >
+              <X className="w-4 h-4" />
+            </button>
           )}
-        </button>
 
-        <div className="hidden sm:flex items-center space-x-1 pl-2 border-l border-white/10 ml-1">
           <button
             type="button"
-            onClick={() => setViewMode('list')}
-            className={`p-2 rounded-xl transition-colors ${
-              viewMode === 'list' ? 'bg-white/15 text-white' : 'text-zinc-500 hover:text-white'
-            }`}
+            onClick={onOpenVoiceSearch}
+            className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors mr-1"
+            title="Voice Search"
           >
-            <List className="w-4 h-4" />
+            <Mic className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={`p-2 rounded-xl transition-colors ${
-              viewMode === 'grid' ? 'bg-white/15 text-white' : 'text-zinc-500 hover:text-white'
-            }`}
-          >
-            <Grid className="w-4 h-4" />
-          </button>
-        </div>
-      </form>
 
-      {/* Language Categories & Quick Playlists */}
+          {/* Instant Play Button */}
+          <button
+            type="submit"
+            disabled={!query.trim() || instantResolving || isResolvingVideo}
+            className="flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 text-black text-xs font-bold shadow-lg transition-all flex-shrink-0 active:scale-95"
+          >
+            {instantResolving || isResolvingVideo ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-black" />
+                <span className="hidden sm:inline">Playing...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5" />
+                <Play className="w-3 h-3 fill-current ml-0.5" />
+                <span className="hidden sm:inline">Play Now</span>
+              </>
+            )}
+          </button>
+
+          <div className="hidden sm:flex items-center space-x-1 pl-2 border-l border-white/10 ml-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`p-2 rounded-xl transition-colors ${
+                viewMode === 'list' ? 'bg-white/15 text-white' : 'text-zinc-500 hover:text-white'
+              }`}
+            >
+              <List className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`p-2 rounded-xl transition-colors ${
+                viewMode === 'grid' ? 'bg-white/15 text-white' : 'text-zinc-500 hover:text-white'
+              }`}
+            >
+              <Grid className="w-4 h-4" />
+            </button>
+          </div>
+        </form>
+
+        {/* 1-TAP INSTANT STREAM LAUNCHER (When user is typing any custom song) */}
+        {query.trim().length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 rounded-2xl bg-[#0e0f14]/90 border border-white/15 gap-3 shadow-lg">
+            <div className="flex items-center space-x-3">
+              <div className="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center flex-shrink-0 shadow">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+              <div className="truncate">
+                <p className="text-xs font-bold text-white truncate">
+                  1-Tap Instant Stream: "{query.trim()}"
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Direct YouTube & Viora+Music stream resolution with zero waiting
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => handleInstantPlay(query)}
+              disabled={instantResolving || isResolvingVideo}
+              className="flex items-center justify-center space-x-1.5 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold transition-all shadow-md active:scale-95 flex-shrink-0"
+            >
+              {instantResolving || isResolvingVideo ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Play className="w-3 h-3 fill-current" />
+              )}
+              <span>Play "{query.trim()}"</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Language Categories & Quick Playlists (Browsing Mode) */}
       {isBrowsingEmpty && (
         <div className="space-y-3 pt-1">
           <div className="flex items-center justify-between">
@@ -295,7 +380,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
           {/* Language Selection Tabs */}
           <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none">
-            {/* Global Popular First */}
             <button
               onClick={() => setActiveBrowseTab('all_popular')}
               className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
@@ -308,7 +392,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
               <span>Popular Across All Languages</span>
             </button>
 
-            {/* Then User's Chosen Languages */}
             {prioritizedLanguages.map((lang, idx) => (
               <button
                 key={lang}
@@ -343,7 +426,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <span className="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold mr-1 flex items-center space-x-1">
           <TrendingUp className="w-3 h-3 text-white" />
-          <span>Quick Play:</span>
+          <span>Quick Hits:</span>
         </span>
         {[
           'Kannazhaga',
@@ -426,7 +509,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </select>
       </div>
 
-      {/* Recent Searches */}
+      {/* Recent Searches (Shown when query is empty) */}
       {recentSearches.length > 0 && !query && (
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs text-zinc-400">
@@ -458,64 +541,150 @@ export const SearchView: React.FC<SearchViewProps> = ({
         </div>
       )}
 
-      {/* Music List Section - Organized, High-Speed & Playable */}
+      {/* =========================================================================
+          IMMEDIATELY DISPLAYED RELATED SONGS LIST (Shown below search bar)
+         ========================================================================= */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between text-xs text-zinc-400">
           <div className="flex items-center space-x-2">
             <Music2 className="w-4 h-4 text-white" />
-            <span className="font-semibold text-white">
+            <span className="font-bold text-white text-sm">
               {query.trim()
-                ? `Results for "${query.trim()}"`
+                ? `Related Songs for "${query.trim()}"`
                 : activeBrowseTab === 'all_popular'
                 ? 'Popular Across All Languages'
                 : `${activeBrowseTab} Hits & Featured Songs`}
             </span>
-            <span className="text-zinc-500 font-mono text-[11px]">
-              ({results.length} songs)
+            <span className="text-zinc-400 font-mono text-xs">
+              ({displayedRelatedTracks.length} tracks)
             </span>
+            {loading && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400 ml-1" />
+            )}
           </div>
           <span className="text-[11px] text-zinc-500 hidden sm:inline">
-            Click any track to play instantly
+            Tap any song to play immediately
           </span>
         </div>
 
-        {results.length > 0 ? (
+        {displayedRelatedTracks.length > 0 ? (
           viewMode === 'list' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {results.map((track, i) => (
-                <div key={`search-list-${track.id}-${i}`} className="relative group">
-                  <TrackItem track={track} index={i} playlistContext={results} />
+              {displayedRelatedTracks.map((track, i) => (
+                <div
+                  key={`track-${track.id}-${i}`}
+                  onClick={() => handleTrackSelect(track)}
+                  className="group relative flex items-center justify-between p-3 rounded-2xl bg-[#0a0a0c]/85 hover:bg-white/10 border border-white/10 hover:border-white/30 transition-all cursor-pointer shadow-md min-h-[52px]"
+                >
+                  <div className="flex items-center space-x-3 truncate flex-1 min-w-0 pr-2">
+                    {/* Cover Art with Instant Play Overlay */}
+                    <div className="relative w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 border border-white/10 flex-shrink-0">
+                      <img
+                        src={track.coverUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80'}
+                        alt={track.title}
+                        className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Play className="w-4 h-4 fill-current text-white" />
+                      </div>
+                    </div>
+
+                    {/* Metadata */}
+                    <div className="truncate">
+                      <div className="flex items-center space-x-2">
+                        <h4 className="text-sm font-bold text-white truncate group-hover:text-zinc-100">
+                          {track.title}
+                        </h4>
+                        {track.language && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-zinc-300 font-mono border border-white/10 flex-shrink-0">
+                            {track.language}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-400 truncate">
+                        {track.artist} {track.album ? `• ${track.album}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Actions (Touch-friendly 44px targets) */}
+                  <div className="flex items-center space-x-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFavorite(track);
+                      }}
+                      className={`p-2 rounded-xl transition-colors ${
+                        isFavorite(track.id.replace(/[^a-zA-Z0-9_-]/g, '_'))
+                          ? 'text-rose-500'
+                          : 'text-zinc-500 hover:text-white hover:bg-white/10'
+                      }`}
+                      title="Like song"
+                    >
+                      <Heart
+                        className={`w-4 h-4 ${
+                          isFavorite(track.id.replace(/[^a-zA-Z0-9_-]/g, '_')) ? 'fill-current' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToQueue(track);
+                      }}
+                      className="p-2 rounded-xl text-zinc-500 hover:text-white hover:bg-white/10 transition-colors"
+                      title="Add to queue"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTrackSelect(track);
+                      }}
+                      className="p-2 rounded-xl bg-white text-black hover:bg-zinc-200 transition-colors shadow-sm ml-1"
+                      title="Play song"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {results.map((track, i) => (
-                <TrackCard key={`search-grid-${track.id}-${i}`} track={track} playlistContext={results} />
+              {displayedRelatedTracks.map((track, i) => (
+                <TrackCard key={`search-grid-${track.id}-${i}`} track={track} playlistContext={displayedRelatedTracks} />
               ))}
             </div>
           )
         ) : loading ? (
           <div className="py-20 text-center space-y-3">
             <span className="inline-block w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-            <p className="text-xs text-zinc-400">Loading music list...</p>
+            <p className="text-xs text-zinc-400">Searching sound streams for "{query}"...</p>
           </div>
         ) : (
-          <div className="py-16 text-center space-y-4 rounded-3xl bg-[#0a0a0c] border border-white/10 p-8 max-w-lg mx-auto">
+          <div className="py-12 text-center space-y-4 rounded-3xl bg-[#0a0a0c] border border-white/10 p-8 max-w-lg mx-auto">
             <Sparkles className="w-10 h-10 text-white mx-auto animate-pulse" />
             <div>
-              <h3 className="text-base font-bold text-white">Find Any Song</h3>
+              <h3 className="text-base font-bold text-white">Stream Any Song</h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Enter any song title or artist above to play immediately in Viora+Music!
+                Click below to instantly resolve and play "{query}" on Viora+Music!
               </p>
             </div>
             {query.trim() && (
               <button
                 onClick={() => handleInstantPlay(query)}
-                disabled={instantResolving}
-                className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold shadow-lg transition-colors"
+                disabled={instantResolving || isResolvingVideo}
+                className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold shadow-lg transition-colors"
               >
-                <span>Play "{query}"</span>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Play "{query}" Now</span>
               </button>
             )}
           </div>
