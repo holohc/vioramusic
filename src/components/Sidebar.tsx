@@ -1,6 +1,7 @@
 import React from 'react';
 import { ViewType } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { usePlayer } from '../context/PlayerContext';
 import {
   Home,
   Search,
@@ -17,7 +18,8 @@ import {
   LogIn,
   LogOut,
   Music2,
-  Download,
+  Radio,
+  Loader2,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -30,6 +32,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpenMobile, onCloseMobile }) => {
   const { user, guestMode, signIn, signOutUser, continueAsGuest } = useAuth();
+  const { analyzeAndPlayUserTaste, isAnalyzingTaste } = usePlayer();
 
   const navItems: Array<{ id: ViewType; label: string; icon: React.FC<{ className?: string }>; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
@@ -157,6 +160,27 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
             <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               Tools & Control
             </div>
+
+            {/* 1-Tap Taste Radio */}
+            <button
+              onClick={() => {
+                analyzeAndPlayUserTaste();
+                onCloseMobile();
+              }}
+              disabled={isAnalyzingTaste}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-all"
+            >
+              <div className="flex items-center space-x-3">
+                {isAnalyzingTaste ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+                ) : (
+                  <Radio className="w-4 h-4 text-violet-400" />
+                )}
+                <span>Taste Radio</span>
+              </div>
+              <span className="text-[10px] text-zinc-500 font-mono">1-Tap</span>
+            </button>
+
             {toolItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentView === item.id;

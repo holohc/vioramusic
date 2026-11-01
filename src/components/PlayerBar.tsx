@@ -95,24 +95,22 @@ export const PlayerBar: React.FC = () => {
           </div>
 
           <div className="min-w-0 pr-1">
-            <div className="flex items-center space-x-1.5">
-              <h4
-                onClick={() => setIsExpanded(true)}
-                className="text-sm font-semibold text-white truncate cursor-pointer hover:text-zinc-200 transition-colors"
-              >
-                {currentTrack.title}
-              </h4>
-              <span className="text-[9px] px-1.5 py-0.2 rounded bg-white/10 text-zinc-300 font-mono border border-white/10 flex-shrink-0">
-                {currentTrack.language}
-              </span>
-            </div>
-            <p className="text-xs text-zinc-400 truncate">{currentTrack.artist}</p>
+            <h4
+              onClick={() => setIsExpanded(true)}
+              className="text-sm font-semibold text-white truncate cursor-pointer hover:text-zinc-200 transition-colors leading-tight"
+            >
+              {currentTrack.title}
+            </h4>
+            <p className="text-xs text-zinc-400 truncate mt-0.5">
+              {currentTrack.artist}
+              {currentTrack.language ? ` • ${currentTrack.language}` : ''}
+            </p>
           </div>
 
           {/* Like Button */}
           <button
             onClick={() => toggleFavorite(currentTrack)}
-            className={`p-1.5 rounded-lg transition-colors ${
+            className={`p-1.5 rounded-lg transition-colors flex-shrink-0 ${
               isFav ? 'text-rose-500' : 'text-zinc-500 hover:text-white hover:bg-white/5'
             }`}
             title={isFav ? 'Favorited' : 'Like'}
@@ -121,33 +119,30 @@ export const PlayerBar: React.FC = () => {
           </button>
         </div>
 
-        {/* Center: Playback Controls & Time Indicator */}
+        {/* Center: Playback Controls & Clean Time Indicator */}
         <div className="flex flex-col items-center">
           <div className="flex items-center space-x-2 sm:space-x-4">
             {/* Smart Shuffle Toggle (Off -> Standard -> Smart -> Off) */}
             <button
               onClick={toggleShuffle}
-              className={`relative p-2 rounded-xl transition-all flex items-center space-x-1 ${
+              className={`relative p-2 rounded-xl transition-all flex items-center justify-center ${
                 shuffleMode === 'smart'
-                  ? 'text-white bg-white/20 border border-white/35 shadow-sm shadow-white/20'
+                  ? 'text-white bg-white/20 border border-white/35 shadow-sm'
                   : shuffleMode === 'standard'
                   ? 'text-white bg-white/10 border border-white/20 shadow-sm'
                   : 'text-zinc-500 hover:text-white hover:bg-white/5'
               }`}
               title={
                 shuffleMode === 'smart'
-                  ? 'Smart Shuffle: ON (Prioritizes listener history & current mood patterns) • Click to Turn Off'
+                  ? 'Smart Shuffle: ON (Prioritizes listener history & current mood) • Click to Turn Off'
                   : shuffleMode === 'standard'
-                  ? 'Standard Shuffle: ON (Random permutation) • Click for Smart Shuffle'
-                  : 'Shuffle: OFF • Click for Standard Shuffle'
+                  ? 'Standard Shuffle: ON • Click for Smart Shuffle'
+                  : 'Shuffle: OFF • Click to Turn On'
               }
             >
               <Shuffle className="w-4 h-4" />
               {shuffleMode === 'smart' && (
-                <span className="flex items-center text-[9px] font-mono font-bold leading-none px-1 py-0.5 rounded bg-white text-black tracking-tighter">
-                  <Sparkles className="w-2 h-2 fill-current mr-0.5" />
-                  SMART
-                </span>
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-violet-400 ring-2 ring-black animate-pulse" />
               )}
               {shuffleMode === 'standard' && (
                 <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />
@@ -187,24 +182,22 @@ export const PlayerBar: React.FC = () => {
             {/* Repeat Toggle (Off -> All -> Single 1 -> Off) */}
             <button
               onClick={cycleRepeatMode}
-              className={`relative p-2 rounded-xl transition-all flex items-center space-x-1 ${
+              className={`relative p-2 rounded-xl transition-all flex items-center justify-center ${
                 repeatMode !== 'off'
                   ? 'text-white bg-white/20 border border-white/25 shadow-sm'
                   : 'text-zinc-500 hover:text-white hover:bg-white/5'
               }`}
               title={
                 repeatMode === 'off'
-                  ? 'Repeat: OFF (Click for Repeat All)'
+                  ? 'Repeat: OFF'
                   : repeatMode === 'all'
-                  ? 'Repeat: ALL QUEUE (Click for Repeat Single)'
-                  : 'Repeat: SINGLE TRACK (Click to turn off)'
+                  ? 'Repeat: ALL QUEUE'
+                  : 'Repeat: SINGLE TRACK'
               }
             >
               {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
               {repeatMode !== 'off' && (
-                <span className="text-[9px] font-mono font-bold leading-none px-1 py-0.5 rounded bg-white text-black">
-                  {repeatMode === 'one' ? '1' : 'ALL'}
-                </span>
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />
               )}
             </button>
           </div>
@@ -226,28 +219,7 @@ export const PlayerBar: React.FC = () => {
             {isAutoplayLoading && (
               <span className="text-[10px] text-zinc-300 flex items-center space-x-1 ml-2">
                 <Sparkles className="w-3 h-3 animate-spin text-white" />
-                <span>Viora AI analyzing next track...</span>
-              </span>
-            )}
-
-            {/* Pixel-Look Background Audio Status Indicator */}
-            <span
-              className="hidden md:inline-flex items-center space-x-1.5 px-2 py-0.5 rounded border border-white/10 bg-white/[0.04] text-[9px] font-pixel tracking-wider ml-2"
-              title="Real Android & Web Background Play active with Audio Lock, MediaSession, and Keepalive Service Worker"
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`} />
-              <span className="text-zinc-400">BKG:{isPlaying ? 'LIVE' : 'ARMED'}</span>
-              <span className="text-zinc-600">|</span>
-              <span className="text-zinc-300">44.1kHz</span>
-            </span>
-
-            {shuffleMode === 'smart' && (
-              <span
-                className="hidden lg:inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white text-black text-[9px] font-pixel font-bold ml-2 shadow-sm"
-                title={`Smart Shuffle prioritizing: ${activeMoodPattern}`}
-              >
-                <Sparkles className="w-2.5 h-2.5 fill-current mr-0.5" />
-                <span>MOOD:{activeMoodPattern.split('•')[0].trim().toUpperCase()}</span>
+                <span>AI analyzing next track...</span>
               </span>
             )}
           </div>

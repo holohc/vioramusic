@@ -16,7 +16,7 @@ export async function requestNotificationPermission(): Promise<boolean> {
   return false;
 }
 
-export function showTrackNotification(
+export async function showTrackNotification(
   track: Track,
   isPlaying: boolean,
   onPlayPause?: () => void,
@@ -35,22 +35,35 @@ export function showTrackNotification(
     }
   }
 
+  const title = `${isPlaying ? '▶' : '⏸'} ${track.title}`;
+  const options: any = {
+    body: `${track.artist} • ${track.album || track.language || 'Viora+Music'}`,
+    icon: track.coverUrl,
+    tag: 'viora-music-playback',
+    silent: true,
+    badge: track.coverUrl,
+    actions: [
+      { action: 'playpause', title: isPlaying ? '⏸ Pause' : '▶ Play' },
+      { action: 'next', title: '⏭ Next' },
+    ],
+  };
+
+  // On Android Chrome & PWAs, ServiceWorkerRegistration.showNotification is required
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, options);
+        return;
+      }
+    } catch (swErr) {
+      console.warn('ServiceWorker showNotification fallback:', swErr);
+    }
+  }
+
+  // Desktop browser fallback
   try {
-    const title = `${isPlaying ? '▶' : '⏸'} ${track.title}`;
-    const options: any = {
-      body: `${track.artist} • ${track.album || track.language || 'Viora+Music'}`,
-      icon: track.coverUrl,
-      tag: 'viora-music-playback',
-      silent: true,
-      badge: track.coverUrl,
-      actions: [
-        { action: 'playpause', title: isPlaying ? '⏸ Pause' : '▶ Play' },
-        { action: 'next', title: '⏭ Next' },
-      ],
-    };
-
     currentNotification = new Notification(title, options);
-
     currentNotification.onclick = (event: any) => {
       if (event?.action === 'playpause' && onPlayPause) {
         onPlayPause();
@@ -64,6 +77,29 @@ export function showTrackNotification(
     console.warn('Track notification error:', err);
   }
 }
+
+export async function testNotificationControls(track?: Track): Promise<boolean> {
+  const granted = await requestNotificationPermission();
+  if (!granted) return false;
+
+  const testTrack: Track = track || {
+    id: 'viora_test_notif',
+    title: 'Viora+Music Lock-Screen Active',
+    artist: 'Viora Audio Engine',
+    album: 'Background Play Ready',
+    coverUrl: '/pwa-512x512.png',
+    duration: 240,
+    language: 'Global',
+    genre: 'Hi-Fi Audio',
+    moods: ['Background', 'Lock Screen'],
+    provider: 'licensed_audio',
+    providerId: 'viora_test',
+  };
+
+  await showTrackNotification(testTrack, true);
+  return true;
+}
+
 
 export function updateMediaSession(
   track: Track | null,
