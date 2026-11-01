@@ -22,6 +22,7 @@ import {
   ExternalLink,
   Info,
   Tv,
+  Sparkles,
 } from 'lucide-react';
 
 export const FullPlayerModal: React.FC = () => {
@@ -53,6 +54,8 @@ export const FullPlayerModal: React.FC = () => {
     setIsExpanded,
     startSleepTimer,
     cancelSleepTimer,
+    activeMoodPattern,
+    smartShufflePlaylist,
   } = usePlayer();
 
   const { isFavorite, toggleFavorite } = useLibrary();
@@ -133,6 +136,29 @@ export const FullPlayerModal: React.FC = () => {
 
       {/* Main Body */}
       <div className="w-full max-w-4xl mx-auto my-auto py-6">
+        {/* Pixel-Look Audio Environment HUD */}
+        <div className="flex items-center justify-between px-3.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/10 font-pixel text-[9px] text-zinc-400 mb-6 select-none flex-wrap gap-y-1">
+          <div className="flex items-center space-x-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-white">BKG-ACTIVE</span>
+            <span className="text-zinc-600">•</span>
+            <span>44.1kHz PCM</span>
+            <span className="text-zinc-600">•</span>
+            <span>DUAL-ANCHOR</span>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <span className="text-zinc-500">ENGINE:</span>
+            <span className={shuffleMode === 'smart' ? 'text-white font-bold bg-white/10 px-1.5 py-0.5 rounded border border-white/20' : 'text-zinc-400'}>
+              {shuffleMode === 'smart'
+                ? `SMART SHUFFLE [${activeMoodPattern.split('•')[0].trim().toUpperCase()}]`
+                : shuffleMode === 'standard'
+                ? 'RANDOM SHUFFLE'
+                : 'SEQUENTIAL QUEUE'}
+            </span>
+          </div>
+        </div>
+
         {activeTab === 'now_playing' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 items-center">
             {/* Left: Album Artwork with ambient reflection */}
@@ -263,7 +289,20 @@ export const FullPlayerModal: React.FC = () => {
         {/* Queue Tab */}
         {activeTab === 'queue' && (
           <div className="max-h-96 overflow-y-auto space-y-2 pr-2">
-            <h3 className="text-sm font-semibold text-zinc-300 mb-3">Up Next in Queue</h3>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-zinc-300">Up Next in Queue ({queue.length})</h3>
+              {queue.length > 1 && (
+                <button
+                  onClick={() => smartShufflePlaylist(queue, currentTrack)}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold font-pixel transition-all shadow-sm active:scale-95"
+                  title="Smart Shuffle remaining tracks by current mood pattern"
+                >
+                  <Shuffle className="w-3 h-3 text-black" />
+                  <span>SMART SHUFFLE</span>
+                  <span className="text-[8px] px-1 py-0.2 rounded bg-black text-white font-bold">MOOD</span>
+                </button>
+              )}
+            </div>
             {queue.map((track, idx) => (
               <div
                 key={`${track.id}-${idx}`}

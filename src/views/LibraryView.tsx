@@ -16,6 +16,7 @@ import {
   Loader2,
   RotateCw,
   Compass,
+  Shuffle,
 } from 'lucide-react';
 
 interface LibraryViewProps {
@@ -39,7 +40,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     isGeneratingWeeklyDiscovery,
   } = useLibrary();
 
-  const { playTrack } = usePlayer();
+  const { playTrack, smartShufflePlaylist, activeMoodPattern } = usePlayer();
 
   const [activeTab, setActiveTab] = useState<'playlists' | 'favorites' | 'recently_played' | 'most_played'>(
     initialTab
@@ -332,13 +333,27 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </div>
 
                   {selectedPlaylist.tracks && selectedPlaylist.tracks.length > 0 && (
-                    <button
-                      onClick={() => handlePlayEntirePlaylist(selectedPlaylist)}
-                      className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold shadow-lg transition-colors"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Play All</span>
-                    </button>
+                    <div className="flex items-center space-x-2 flex-wrap gap-y-2">
+                      <button
+                        onClick={() => smartShufflePlaylist(selectedPlaylist.tracks)}
+                        className="flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/20 text-white border border-white/20 text-xs font-semibold transition-all group shadow-sm active:scale-95"
+                        title="Smart Shuffle playlist prioritizing current mood pattern and listener history"
+                      >
+                        <Shuffle className="w-3.5 h-3.5 text-white group-hover:rotate-180 transition-transform duration-300" />
+                        <span>Smart Shuffle</span>
+                        <span className="font-pixel text-[8px] px-1.5 py-0.5 rounded bg-white text-black font-bold tracking-tight">
+                          MOOD
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => handlePlayEntirePlaylist(selectedPlaylist)}
+                        className="flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold shadow-lg transition-colors active:scale-95"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Play All</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -392,13 +407,24 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <span className="text-xs font-mono text-zinc-500">({favorites.length})</span>
             </h2>
             {favoriteTracks.length > 0 && (
-              <button
-                onClick={() => playTrack(favoriteTracks[0], favoriteTracks)}
-                className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors"
-              >
-                <Play className="w-3 h-3 fill-current" />
-                <span>Play All Favorites</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => smartShufflePlaylist(favoriteTracks)}
+                  className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/20 text-white border border-white/20 text-xs font-semibold transition-all group active:scale-95"
+                  title="Smart Shuffle favorites prioritizing current mood pattern"
+                >
+                  <Shuffle className="w-3 h-3 text-white group-hover:rotate-180 transition-transform duration-300" />
+                  <span>Smart Shuffle</span>
+                  <span className="font-pixel text-[8px] px-1 py-0.5 rounded bg-white text-black font-bold">MOOD</span>
+                </button>
+                <button
+                  onClick={() => playTrack(favoriteTracks[0], favoriteTracks)}
+                  className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-colors active:scale-95"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>Play All</span>
+                </button>
+              </div>
             )}
           </div>
 

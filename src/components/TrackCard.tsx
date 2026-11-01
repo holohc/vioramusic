@@ -28,10 +28,10 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
   return (
     <div
       onClick={handlePlay}
-      className={`group relative flex flex-col p-3 rounded-2xl transition-all duration-300 cursor-pointer border ${
+      className={`group relative flex flex-col p-3 rounded-2xl transition-all duration-200 cursor-pointer border gpu-accelerated ${
         isCurrent
-          ? 'bg-violet-950/20 border-violet-500/40 shadow-lg shadow-violet-950/30'
-          : 'bg-[#10121a]/80 hover:bg-[#151822] border-white/5 hover:border-violet-500/20 hover:shadow-xl'
+          ? 'bg-white/10 border-white/30 shadow-xl'
+          : 'bg-[#0a0a0c]/80 hover:bg-white/[0.06] border-white/10 hover:border-white/25 hover:shadow-xl'
       }`}
     >
       {/* Artwork container */}
@@ -39,21 +39,21 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
         <img
           src={track.coverUrl}
           alt={track.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           loading="lazy"
         />
 
         {/* Floating provider tag */}
-        <div className="absolute top-2 left-2 z-10 flex items-center space-x-1 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] font-medium text-white border border-white/10">
+        <div className="absolute top-2 left-2 z-10 flex items-center space-x-1 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-[9px] font-pixel text-white border border-white/10">
           {track.provider === 'licensed_audio' ? (
             <>
-              <Radio className="w-2.5 h-2.5 text-cyan-400" />
-              <span>Background Audio</span>
+              <Radio className="w-2.5 h-2.5 text-white" />
+              <span>BKG-AUDIO</span>
             </>
           ) : (
             <>
               <Youtube className="w-2.5 h-2.5 text-red-500" />
-              <span>YouTube</span>
+              <span>YOUTUBE</span>
             </>
           )}
         </div>
@@ -77,13 +77,13 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
         {/* Play Button Overlay */}
         <button
           onClick={handlePlay}
-          className={`absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full flex items-center justify-center transition-all duration-300 shadow-xl ${
+          className={`absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 shadow-xl ${
             isCurrent && isPlaying
-              ? 'bg-violet-500 text-white scale-100 shadow-violet-600/50'
-              : 'bg-violet-600 hover:bg-violet-500 text-white translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 shadow-violet-900/40 active:scale-95'
+              ? 'bg-white text-black scale-100 shadow-white/20'
+              : 'bg-white hover:bg-zinc-200 text-black translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 shadow-white/20 active:scale-95'
           }`}
         >
-          {isCurrent && isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+          {isCurrent && isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
         </button>
       </div>
 
@@ -91,7 +91,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
       <div className="flex flex-col min-w-0">
         <h4
           className={`text-sm font-semibold truncate ${
-            isCurrent ? 'text-violet-400' : 'text-zinc-100 group-hover:text-white'
+            isCurrent ? 'text-white font-bold' : 'text-zinc-100 group-hover:text-white'
           }`}
         >
           {track.title}
@@ -99,10 +99,10 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
         <p className="text-xs text-zinc-400 truncate mt-0.5">{track.artist}</p>
 
         <div className="flex items-center space-x-1.5 mt-2">
-          <span className="text-[10px] px-2 py-0.5 rounded-md bg-white/[0.04] text-zinc-400 font-mono">
+          <span className="text-[8px] px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-300 font-pixel border border-white/5 uppercase">
             {track.language}
           </span>
-          <span className="text-[10px] px-2 py-0.5 rounded-md bg-white/[0.04] text-zinc-400 font-mono truncate">
+          <span className="text-[8px] px-1.5 py-0.5 rounded bg-white/[0.06] text-zinc-400 font-pixel truncate border border-white/5">
             {track.genre}
           </span>
         </div>

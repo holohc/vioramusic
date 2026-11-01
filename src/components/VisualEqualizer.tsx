@@ -202,12 +202,12 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
           ))}
         </div>
 
-        <span className="hidden sm:inline-block text-[11px] font-mono tracking-wider font-bold text-zinc-300 group-hover:text-white transition-colors">
+        <span className="hidden sm:inline-block text-[10px] font-pixel tracking-wider font-bold text-zinc-300 group-hover:text-white transition-colors">
           EQ
         </span>
 
         {selectedPreset === 'auto' && (
-          <span className="hidden md:inline-flex items-center text-[9px] px-1.5 py-0.2 rounded-md bg-white/10 text-zinc-200 border border-white/15 font-mono">
+          <span className="hidden md:inline-flex items-center text-[8px] px-1.5 py-0.5 rounded bg-white/10 text-zinc-200 border border-white/15 font-pixel">
             {detectedGenre}
           </span>
         )}

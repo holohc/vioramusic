@@ -47,6 +47,7 @@ export const PlayerBar: React.FC = () => {
     videoContainerState,
     setVideoContainerState,
     setIsExpanded,
+    activeMoodPattern,
   } = usePlayer();
 
   const { isFavorite, toggleFavorite } = useLibrary();
@@ -231,12 +232,24 @@ export const PlayerBar: React.FC = () => {
 
             {/* Pixel-Look Background Audio Status Indicator */}
             <span
-              className="hidden md:inline-flex items-center space-x-1 px-1.5 py-0.5 rounded border border-white/10 bg-white/[0.04] text-[9px] font-mono tracking-wider ml-2"
+              className="hidden md:inline-flex items-center space-x-1.5 px-2 py-0.5 rounded border border-white/10 bg-white/[0.04] text-[9px] font-pixel tracking-wider ml-2"
               title="Real Android & Web Background Play active with Audio Lock, MediaSession, and Keepalive Service Worker"
             >
               <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`} />
               <span className="text-zinc-400">BKG:{isPlaying ? 'LIVE' : 'ARMED'}</span>
+              <span className="text-zinc-600">|</span>
+              <span className="text-zinc-300">44.1kHz</span>
             </span>
+
+            {shuffleMode === 'smart' && (
+              <span
+                className="hidden lg:inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-white text-black text-[9px] font-pixel font-bold ml-2 shadow-sm"
+                title={`Smart Shuffle prioritizing: ${activeMoodPattern}`}
+              >
+                <Sparkles className="w-2.5 h-2.5 fill-current mr-0.5" />
+                <span>MOOD:{activeMoodPattern.split('•')[0].trim().toUpperCase()}</span>
+              </span>
+            )}
           </div>
         </div>
 

@@ -52,9 +52,9 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
   return (
     <div
       onClick={handlePlayClick}
-      className={`group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all cursor-pointer border ${
+      className={`group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all cursor-pointer border gpu-accelerated ${
         isCurrent
-          ? 'bg-violet-950/30 border-violet-500/30 text-white'
+          ? 'bg-white/10 border-white/20 text-white'
           : 'hover:bg-white/[0.04] border-transparent text-zinc-300 hover:text-white'
       }`}
     >
@@ -64,17 +64,17 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
         <div className="w-5 text-center flex-shrink-0 text-xs text-zinc-500">
           {isCurrent && isPlaying ? (
             <div className="flex items-end justify-center space-x-0.5 h-3.5">
-              <span className="w-1 bg-violet-400 animate-pulse h-full"></span>
-              <span className="w-1 bg-cyan-400 animate-pulse h-2"></span>
-              <span className="w-1 bg-violet-400 animate-pulse h-3"></span>
+              <span className="w-1 bg-white animate-pulse h-full"></span>
+              <span className="w-1 bg-zinc-400 animate-pulse h-2"></span>
+              <span className="w-1 bg-white animate-pulse h-3"></span>
             </div>
           ) : (
-            <span className="group-hover:hidden">{typeof index === 'number' ? index + 1 : ''}</span>
+            <span className="group-hover:hidden font-mono">{typeof index === 'number' ? index + 1 : ''}</span>
           )}
           <button
             onClick={handlePlayClick}
             className={`hidden group-hover:inline-block text-white transition-transform transform active:scale-90 ${
-              isCurrent ? 'text-violet-400' : ''
+              isCurrent ? 'text-white' : ''
             }`}
           >
             {isCurrent && isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
@@ -92,7 +92,7 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
           {track.provider === 'licensed_audio' && (
             <span
               title="Authorized Background Audio"
-              className="absolute bottom-0 right-0 p-0.5 bg-cyan-600 rounded-tl text-[8px] text-white"
+              className="absolute bottom-0 right-0 p-0.5 bg-white text-black font-pixel rounded-tl text-[7px]"
             >
               <Radio className="w-2.5 h-2.5" />
             </span>
@@ -104,13 +104,18 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
           <div className="flex items-center space-x-2">
             <h4
               className={`text-sm font-semibold truncate ${
-                isCurrent ? 'text-violet-400' : 'text-zinc-100 group-hover:text-white'
+                isCurrent ? 'text-white font-bold' : 'text-zinc-100 group-hover:text-white'
               }`}
             >
               {track.title}
             </h4>
+            {track.language && (
+              <span className="hidden sm:inline-block text-[8px] px-1.5 py-0.5 rounded bg-white/5 text-zinc-400 font-pixel uppercase tracking-wider border border-white/5">
+                {track.language}
+              </span>
+            )}
             {track.versionType && track.versionType !== 'original' && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 uppercase tracking-wider font-mono">
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 uppercase tracking-wider font-pixel">
                 {track.versionType}
               </span>
             )}

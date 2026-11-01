@@ -68,6 +68,8 @@ interface PlayerContextType {
   isAutoplayLoading: boolean;
   analyzeAndPlayUserTaste: (moodPreference?: string) => Promise<void>;
   isAnalyzingTaste: boolean;
+  smartShufflePlaylist: (tracks: Track[], startTrack?: Track) => void;
+  activeMoodPattern: string;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -114,6 +116,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isResolvingVideo, setIsResolvingVideo] = useState(false);
   const [isAutoplayLoading, setIsAutoplayLoading] = useState(false);
   const [isAnalyzingTaste, setIsAnalyzingTaste] = useState(false);
+  const [activeMoodPattern, setActiveMoodPattern] = useState<string>('Acoustic Melody & Chill');
 
   // Sleep Timer strictly OFF by default
   const [sleepTimer, setSleepTimer] = useState<SleepTimerConfig>({
@@ -133,6 +136,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playDurationTrackedRef = useRef<number>(0);
   const lastPlayEventLoggedRef = useRef<string | null>(null);
   const isFetchingAutoplayRef = useRef<boolean>(false);
+  const actionsRef = useRef({
+    togglePlayPause: () => {},
+    playNext: () => {},
+    playPrevious: () => {},
+  });
 
   const playbackMode: 'youtube' | 'licensed_audio' =
     currentTrack?.provider === 'licensed_audio' ? 'licensed_audio' : 'youtube';
@@ -226,6 +234,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         gain.gain.setValueAtTime(0.0001, ctx.currentTime);
         osc.connect(gain);
         gain.connect(ctx.destination);
+
+        // Real Android Web Background Streaming Anchor:
+        // Connect live MediaStream directly to top-level HTML5 audio element
+        if (typeof (ctx as any).createMediaStreamDestination === 'function' && silentKeepAliveRef.current) {
+          try {
+            const streamDest = (ctx as any).createMediaStreamDestination();
+            gain.connect(streamDest);
+            if (!silentKeepAliveRef.current.srcObject) {
+              silentKeepAliveRef.current.srcObject = streamDest.stream;
+              silentKeepAliveRef.current.play().catch(() => {});
+            }
+          } catch {
+            // Audio data URI fallback handles it
+          }
+        }
+
         osc.start();
         keepAliveOscillatorRef.current = osc;
       }
@@ -306,11 +330,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const handleServiceWorkerMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'VIORA_MEDIA_ACTION') {
         if (event.data.action === 'playpause') {
-          togglePlayPause();
+          actionsRef.current.togglePlayPause();
         } else if (event.data.action === 'next') {
-          playNext();
+          actionsRef.current.playNext();
         } else if (event.data.action === 'prev') {
-          playPrevious();
+          actionsRef.current.playPrevious();
         }
       }
     };
@@ -319,7 +343,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       navigator.serviceWorker?.removeEventListener('message', handleServiceWorkerMessage);
     };
-  }, [togglePlayPause, playNext, playPrevious]);
+  }, []);
 
   // Update browser tab title dynamically
   useEffect(() => {
@@ -1032,6 +1056,125 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return scoredCandidates[0].index;
   };
 
+  // Helper to compute human-readable active mood pattern
+  const computeActiveMoodPattern = (sourceMoods?: string[]): string => {
+    const hour = new Date().getHours();
+    const timeVibe =
+      hour >= 5 && hour < 12
+        ? 'Morning Acoustic'
+        : hour >= 12 && hour < 17
+        ? 'Afternoon Flow'
+        : hour >= 17 && hour < 22
+        ? 'Evening Melodic'
+        : 'Late Night Chill';
+
+    if (sourceMoods && sourceMoods.length > 0) {
+      return `${sourceMoods.slice(0, 2).join(' & ')} • ${timeVibe}`;
+    }
+    return timeVibe;
+  };
+
+  // Smart Shuffle a given list of tracks (e.g. from a playlist, album, or queue)
+  const smartShufflePlaylist = (tracks: Track[], startTrack?: Track) => {
+    if (!tracks || tracks.length === 0) return;
+    unlockAudioContext();
+
+    if (tracks.length === 1) {
+      playTrack(tracks[0], tracks);
+      return;
+    }
+
+    // 1. Determine anchor track for mood pattern
+    const anchor = startTrack || currentTrack || tracks[0];
+    const anchorMoods = anchor.moods?.map((m) => m.toLowerCase()) || [];
+    const anchorGenre = anchor.genre?.toLowerCase() || '';
+    const anchorLang = anchor.language?.toLowerCase() || '';
+    const anchorArtist = anchor.artist?.toLowerCase() || '';
+
+    // Collect recent listening moods from playEvents (last 6)
+    const recentHistoryMoods = playEvents.slice(0, 6).flatMap((e) => {
+      const match = VERIFIED_CATALOG.find((t) => t.title.toLowerCase() === e.title.toLowerCase());
+      return match?.moods?.map((m) => m.toLowerCase()) || [];
+    });
+    const combinedMoodPattern = new Set([...anchorMoods, ...recentHistoryMoods]);
+
+    // Recency fatigue penalty set (last 8 played tracks)
+    const recentPlayedTitles = new Set(playEvents.slice(0, 8).map((e) => e.title.toLowerCase()));
+
+    // Time of day alignment moods
+    const hour = new Date().getHours();
+    const timeBasedMoods =
+      hour >= 5 && hour < 12
+        ? ['acoustic', 'calm', 'melody', 'morning', 'focus']
+        : hour >= 12 && hour < 18
+        ? ['upbeat', 'workout', 'motivation', 'dance', 'happy', 'party']
+        : ['night drive', 'romantic', 'emotional', 'calm', 'lo-fi', 'chill'];
+
+    // Update active mood pattern label for pixel HUD
+    const patternLabel = computeActiveMoodPattern(anchor.moods);
+    setActiveMoodPattern(patternLabel);
+
+    // 2. Score every track in the playlist
+    const scored = tracks.map((track) => {
+      // If this is the chosen startTrack, give it absolute priority
+      if (startTrack && track.id === startTrack.id) {
+        return { track, score: 99999 };
+      }
+
+      let score = 10;
+      const tMoods = track.moods?.map((m) => m.toLowerCase()) || [];
+      const tGenre = track.genre?.toLowerCase() || '';
+      const tLang = track.language?.toLowerCase() || '';
+      const tArtist = track.artist?.toLowerCase() || '';
+      const tTitle = track.title.toLowerCase();
+
+      // Mood pattern match (+9 per match)
+      const matchingMoodCount = tMoods.filter((m) => combinedMoodPattern.has(m)).length;
+      score += matchingMoodCount * 9;
+
+      // Time of day match (+5)
+      const timeMatches = tMoods.filter((m) => timeBasedMoods.includes(m)).length;
+      score += timeMatches * 5;
+
+      // Genre continuity (+6)
+      if (tGenre && anchorGenre && tGenre === anchorGenre) score += 6;
+
+      // Language continuity (+5)
+      if (tLang && anchorLang && tLang === anchorLang) score += 5;
+
+      // Artist synergy (+8)
+      if (tArtist && anchorArtist && tArtist === anchorArtist) score += 8;
+
+      // Listener history: Favorites (+7)
+      const isFav = favorites.some((f) => f.title.toLowerCase() === tTitle);
+      if (isFav) score += 7;
+
+      // Listener history: Most Played replay frequency (+2.5 * count, max +12)
+      const mostPlayed = mostPlayedTracks.find((m) => m.title.toLowerCase() === tTitle);
+      if (mostPlayed) {
+        score += Math.min(12, (mostPlayed.count || 1) * 2.5);
+      }
+
+      // Fatigue penalty (prevent repeating recently played songs)
+      if (recentPlayedTitles.has(tTitle)) {
+        score -= 25;
+      }
+
+      // Temperature jitter for organic variety on each shuffle
+      score += Math.random() * 6;
+
+      return { track, score: Math.max(1, score) };
+    });
+
+    // 3. Sort by score descending to form the Smart Shuffled queue
+    scored.sort((a, b) => b.score - a.score);
+    const smartOrderedTracks = scored.map((s) => s.track);
+
+    // 4. Set shuffleMode to 'smart' and play first track
+    setShuffleMode('smart');
+    playTrack(smartOrderedTracks[0], smartOrderedTracks);
+  };
+
   const playNext = () => {
     if (queue.length === 0) {
       autoFetchAndPlayNextRecommendation();
@@ -1117,6 +1260,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (prevTrack) {
       playTrack(prevTrack);
     }
+  };
+
+  actionsRef.current = {
+    togglePlayPause,
+    playNext,
+    playPrevious,
   };
 
   const addToQueue = (track: Track) => {
@@ -1439,6 +1588,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isAutoplayLoading,
         analyzeAndPlayUserTaste,
         isAnalyzingTaste,
+        smartShufflePlaylist,
+        activeMoodPattern,
       }}
     >
       {children}
