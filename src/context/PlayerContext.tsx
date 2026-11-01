@@ -526,8 +526,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     silentKeepAliveRef.current?.play().catch(() => {});
 
     if (playbackMode === 'licensed_audio' && audioElementRef.current) {
+      // Ensure YouTube player is stopped/paused when playing licensed audio
+      const player = window.__viora_yt_player;
+      if (player && typeof player.pauseVideo === 'function') {
+        try { player.pauseVideo(); } catch {}
+      }
       audioElementRef.current.play().catch((err) => console.warn('Audio play prevented:', err));
     } else {
+      // Ensure HTML5 audio is paused when playing YouTube
+      if (audioElementRef.current && !audioElementRef.current.paused) {
+        audioElementRef.current.pause();
+      }
       const player = window.__viora_yt_player;
       if (player && typeof player.playVideo === 'function') {
         try {
@@ -583,6 +592,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsBuffering(false);
 
     if (track.provider === 'licensed_audio' && track.audioUrl) {
+      if (window.__viora_yt_player && typeof window.__viora_yt_player.pauseVideo === 'function') {
+        try { window.__viora_yt_player.pauseVideo(); } catch {}
+      }
       if (audioElementRef.current) {
         audioElementRef.current.src = track.audioUrl;
         audioElementRef.current.volume = isMuted ? 0 : volume;
@@ -595,6 +607,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
       }
     } else {
+      if (audioElementRef.current && !audioElementRef.current.paused) {
+        audioElementRef.current.pause();
+      }
       const player = window.__viora_yt_player;
       if (player && typeof player.loadVideoById === 'function') {
         try {

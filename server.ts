@@ -26,6 +26,17 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '10mb' }));
 app.use('/api', apiRouter);
 
+// Explicit PWA Manifest and Service Worker routes
+app.get(['/manifest.webmanifest', '/manifest.json'], (_req, res) => {
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.sendFile(path.resolve(__dirname, 'public/manifest.webmanifest'));
+});
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.sendFile(path.resolve(__dirname, 'public/sw.js'));
+});
+
 // Serve compiled frontend assets in production
 const distPath = path.resolve(__dirname, 'dist');
 app.use(express.static(distPath));

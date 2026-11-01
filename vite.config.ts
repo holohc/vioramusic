@@ -11,6 +11,15 @@ function vioraApiPlugin(): Plugin {
     configureServer(server) {
       const app = express();
       app.use(express.json());
+      app.get(['/manifest.webmanifest', '/manifest.json'], (_req, res) => {
+        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        res.sendFile(path.resolve(__dirname, 'public/manifest.webmanifest'));
+      });
+      app.get('/sw.js', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Service-Worker-Allowed', '/');
+        res.sendFile(path.resolve(__dirname, 'public/sw.js'));
+      });
       app.use('/api', apiRouter);
       server.middlewares.use(app);
     },

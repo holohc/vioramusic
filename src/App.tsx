@@ -12,6 +12,7 @@ import { VoiceSearchModal } from './components/VoiceSearchModal';
 import { LanguageOnboardingModal } from './components/LanguageOnboardingModal';
 import { GlobalKeyboardShortcuts } from './components/GlobalKeyboardShortcuts';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 // Views
 import { HomeView } from './views/HomeView';
@@ -93,6 +94,9 @@ function AppContent() {
 
   return (
     <div className={`min-h-screen ${theme === 'dark' ? 'bg-[#050507] text-[#f4f4f5]' : 'bg-zinc-50 text-zinc-900'} font-sans flex flex-col selection:bg-white selection:text-black`}>
+      {/* Offline Status Network Fallback Indicator */}
+      <OfflineIndicator />
+
       {/* Global Keyboard Shortcut Listener (Spacebar play/pause, Arrow keys next/prev/seek/vol, V voice) */}
       <GlobalKeyboardShortcuts onOpenVoiceSearch={() => setVoiceSearchOpen(true)} />
 

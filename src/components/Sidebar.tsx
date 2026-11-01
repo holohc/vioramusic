@@ -17,7 +17,9 @@ import {
   LogIn,
   LogOut,
   Music2,
+  Download,
 } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
   currentView: ViewType;
@@ -173,6 +175,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
                 </button>
               );
             })}
+          </div>
+
+          {/* PWA App Installation Action */}
+          <div className="pt-2">
+            <PWAInstallButton variant="sidebar" />
           </div>
         </div>
 

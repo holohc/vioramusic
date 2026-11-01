@@ -85,8 +85,57 @@ export const FullPlayerModal: React.FC = () => {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
+  const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!touchStartRef.current) return;
+    const deltaX = e.changedTouches[0].clientX - touchStartRef.current.x;
+    const deltaY = e.changedTouches[0].clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+
+    // Swipe down to close
+    if (deltaY > 65 && Math.abs(deltaY) > Math.abs(deltaX) * 1.3) {
+      setIsExpanded(false);
+      return;
+    }
+
+    // Swipe left for next track
+    if (deltaX < -65 && Math.abs(deltaX) > Math.abs(deltaY) * 1.3) {
+      playNext();
+      return;
+    }
+
+    // Swipe right for previous track
+    if (deltaX > 65 && Math.abs(deltaX) > Math.abs(deltaY) * 1.3) {
+      playPrevious();
+      return;
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-[#07080c]/95 backdrop-blur-2xl flex flex-col justify-between p-6 sm:p-10 animate-in fade-in slide-in-from-bottom-6 duration-300">
+    <div
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      style={{
+        paddingTop: 'max(env(safe-area-inset-top, 0px), 16px)',
+        paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 16px)',
+      }}
+      className="fixed inset-0 z-50 bg-[#07080c]/95 backdrop-blur-2xl flex flex-col justify-between p-4 sm:p-10 animate-in fade-in slide-in-from-bottom-6 duration-300 overflow-y-auto"
+    >
+      {/* Mobile Swipe Down Indicator Bar */}
+      <div
+        onClick={() => setIsExpanded(false)}
+        className="w-10 h-1 bg-white/25 hover:bg-white/40 rounded-full mx-auto mb-2 cursor-pointer sm:hidden transition-colors"
+        title="Swipe or tap down to minimize"
+      />
+
       {/* Top Header */}
       <div className="flex items-center justify-between w-full max-w-4xl mx-auto">
         <div className="flex items-center space-x-2">

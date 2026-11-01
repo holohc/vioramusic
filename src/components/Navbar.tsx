@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   Command,
 } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   onOpenMobileSidebar: () => void;
@@ -447,6 +448,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-black" />
             <span>Ask Viora</span>
           </button>
+
+          {/* Install Viora PWA Button */}
+          <PWAInstallButton variant="navbar" />
 
           {/* Real-Time Google Account Profile */}
           <div className="relative">

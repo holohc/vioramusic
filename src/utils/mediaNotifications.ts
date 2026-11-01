@@ -94,7 +94,9 @@ export function updateMediaSession(
     artwork: [
       { src: track.coverUrl, sizes: '96x96', type: 'image/jpeg' },
       { src: track.coverUrl, sizes: '128x128', type: 'image/jpeg' },
+      { src: track.coverUrl, sizes: '192x192', type: 'image/jpeg' },
       { src: track.coverUrl, sizes: '256x256', type: 'image/jpeg' },
+      { src: track.coverUrl, sizes: '384x384', type: 'image/jpeg' },
       { src: track.coverUrl, sizes: '512x512', type: 'image/jpeg' },
     ],
   });
