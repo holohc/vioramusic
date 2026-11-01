@@ -30,6 +30,8 @@ export const PlayerBar: React.FC = () => {
     volume,
     isMuted,
     shuffle,
+    shuffleMode,
+    isBackgroundAudioActive,
     repeatMode,
     sleepTimer,
     isBuffering,
@@ -121,18 +123,32 @@ export const PlayerBar: React.FC = () => {
         {/* Center: Playback Controls & Time Indicator */}
         <div className="flex flex-col items-center">
           <div className="flex items-center space-x-2 sm:space-x-4">
-            {/* Shuffle Toggle */}
+            {/* Smart Shuffle Toggle (Off -> Standard -> Smart -> Off) */}
             <button
               onClick={toggleShuffle}
-              className={`relative p-2 rounded-xl transition-all ${
-                shuffle
-                  ? 'text-white bg-white/20 border border-white/25 shadow-sm'
+              className={`relative p-2 rounded-xl transition-all flex items-center space-x-1 ${
+                shuffleMode === 'smart'
+                  ? 'text-white bg-white/20 border border-white/35 shadow-sm shadow-white/20'
+                  : shuffleMode === 'standard'
+                  ? 'text-white bg-white/10 border border-white/20 shadow-sm'
                   : 'text-zinc-500 hover:text-white hover:bg-white/5'
               }`}
-              title={shuffle ? 'Shuffle: ON (Playing tracks randomly)' : 'Shuffle: OFF (Click to enable)'}
+              title={
+                shuffleMode === 'smart'
+                  ? 'Smart Shuffle: ON (Prioritizes listener history & current mood patterns) • Click to Turn Off'
+                  : shuffleMode === 'standard'
+                  ? 'Standard Shuffle: ON (Random permutation) • Click for Smart Shuffle'
+                  : 'Shuffle: OFF • Click for Standard Shuffle'
+              }
             >
               <Shuffle className="w-4 h-4" />
-              {shuffle && (
+              {shuffleMode === 'smart' && (
+                <span className="flex items-center text-[9px] font-mono font-bold leading-none px-1 py-0.5 rounded bg-white text-black tracking-tighter">
+                  <Sparkles className="w-2 h-2 fill-current mr-0.5" />
+                  SMART
+                </span>
+              )}
+              {shuffleMode === 'standard' && (
                 <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />
               )}
             </button>
@@ -212,6 +228,15 @@ export const PlayerBar: React.FC = () => {
                 <span>Viora AI analyzing next track...</span>
               </span>
             )}
+
+            {/* Pixel-Look Background Audio Status Indicator */}
+            <span
+              className="hidden md:inline-flex items-center space-x-1 px-1.5 py-0.5 rounded border border-white/10 bg-white/[0.04] text-[9px] font-mono tracking-wider ml-2"
+              title="Real Android & Web Background Play active with Audio Lock, MediaSession, and Keepalive Service Worker"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-600'}`} />
+              <span className="text-zinc-400">BKG:{isPlaying ? 'LIVE' : 'ARMED'}</span>
+            </span>
           </div>
         </div>
 

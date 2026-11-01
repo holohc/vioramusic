@@ -32,6 +32,7 @@ export const VideoPlayerContainer: React.FC = () => {
     togglePlayPause,
     seekTo,
     shuffle,
+    shuffleMode,
     toggleShuffle,
     repeatMode,
     cycleRepeatMode,
@@ -364,17 +365,25 @@ export const VideoPlayerContainer: React.FC = () => {
 
             {/* Center Viora controls */}
             <div className="flex items-center justify-center space-x-2.5">
-              {/* Shuffle button */}
+              {/* Shuffle button (Off -> Standard -> Smart -> Off) */}
               <button
                 onClick={toggleShuffle}
                 className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
-                  shuffle
-                    ? 'bg-white text-black font-bold shadow'
+                  shuffleMode === 'smart'
+                    ? 'bg-white text-black font-bold shadow ring-2 ring-white/50'
+                    : shuffleMode === 'standard'
+                    ? 'bg-white/80 text-black font-bold shadow'
                     : 'bg-black/70 hover:bg-white/20 text-zinc-400 hover:text-white border border-white/10'
                 }`}
-                title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+                title={
+                  shuffleMode === 'smart'
+                    ? 'Smart Shuffle: ON (Mood & Taste Prioritized)'
+                    : shuffleMode === 'standard'
+                    ? 'Standard Shuffle: ON'
+                    : 'Shuffle: OFF'
+                }
               >
-                <Shuffle className="w-3.5 h-3.5" />
+                {shuffleMode === 'smart' ? <Sparkles className="w-3.5 h-3.5 fill-current" /> : <Shuffle className="w-3.5 h-3.5" />}
               </button>
 
               <button

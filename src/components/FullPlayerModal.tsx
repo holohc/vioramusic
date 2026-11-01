@@ -33,6 +33,7 @@ export const FullPlayerModal: React.FC = () => {
     volume,
     isMuted,
     shuffle,
+    shuffleMode,
     repeatMode,
     queue,
     queueIndex,
@@ -324,16 +325,34 @@ export const FullPlayerModal: React.FC = () => {
 
         {/* Main Buttons */}
         <div className="flex items-center justify-between">
-          {/* Shuffle Toggle */}
+          {/* Smart Shuffle Toggle */}
           <button
             onClick={toggleShuffle}
-            className={`relative p-2.5 rounded-xl transition-all ${
-              shuffle ? 'text-white bg-white/20 border border-white/25 shadow-sm' : 'text-zinc-500 hover:text-white hover:bg-white/5'
+            className={`relative p-2.5 rounded-xl transition-all flex items-center space-x-1.5 ${
+              shuffleMode === 'smart'
+                ? 'text-white bg-white/20 border border-white/35 shadow-md shadow-white/20'
+                : shuffleMode === 'standard'
+                ? 'text-white bg-white/10 border border-white/20 shadow-sm'
+                : 'text-zinc-500 hover:text-white hover:bg-white/5'
             }`}
-            title={shuffle ? 'Shuffle: ON (Playing tracks randomly)' : 'Shuffle: OFF (Click to enable)'}
+            title={
+              shuffleMode === 'smart'
+                ? 'Smart Shuffle: ON (Prioritizes listener history & current mood patterns) • Click to Turn Off'
+                : shuffleMode === 'standard'
+                ? 'Standard Shuffle: ON • Click for Smart Shuffle'
+                : 'Shuffle: OFF • Click for Standard Shuffle'
+            }
           >
             <Shuffle className="w-5 h-5" />
-            {shuffle && <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />}
+            {shuffleMode === 'smart' && (
+              <span className="flex items-center text-[9px] font-mono font-bold leading-none px-1.5 py-0.5 rounded bg-white text-black tracking-tighter">
+                <Sparkles className="w-2.5 h-2.5 fill-current mr-0.5" />
+                SMART
+              </span>
+            )}
+            {shuffleMode === 'standard' && (
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />
+            )}
           </button>
 
           {/* Previous Track */}

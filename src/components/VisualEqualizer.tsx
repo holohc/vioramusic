@@ -179,35 +179,35 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
         onClick={() => setIsOpen(true)}
         className={`group relative flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition-all ${
           isOpen
-            ? 'bg-violet-950/70 border-violet-500/50 text-violet-300 shadow-lg shadow-violet-900/30'
-            : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/5 text-zinc-300 hover:border-violet-500/30'
+            ? 'bg-white/20 border-white/40 text-white shadow-lg'
+            : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-zinc-300 hover:border-white/25'
         }`}
         title={`Viora Interactive EQ (${selectedPreset === 'auto' ? `Auto: ${detectedGenre}` : GENRE_PRESETS[selectedPreset]?.label})`}
       >
-        {/* Animated Visualizer Bars */}
+        {/* Animated Pixel Visualizer Bars */}
         <div className="flex items-end space-x-0.5 h-4 w-6 sm:w-8 justify-center overflow-hidden">
           {animatedHeights.slice(0, compact ? 4 : 8).map((h, i) => (
             <span
               key={i}
-              className={`w-0.5 sm:w-1 rounded-full transition-all duration-150 ${
+              className={`w-0.5 sm:w-1 rounded-sm transition-all duration-150 ${
                 isPlaying
-                  ? 'bg-gradient-to-t from-violet-500 via-cyan-400 to-emerald-300'
+                  ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.6)]'
                   : 'bg-zinc-600'
               }`}
               style={{
                 height: `${h}%`,
-                opacity: isPlaying ? 0.9 : 0.4,
+                opacity: isPlaying ? 0.95 : 0.4,
               }}
             />
           ))}
         </div>
 
-        <span className="hidden sm:inline-block text-[11px] font-mono tracking-tight text-zinc-400 group-hover:text-white transition-colors">
+        <span className="hidden sm:inline-block text-[11px] font-mono tracking-wider font-bold text-zinc-300 group-hover:text-white transition-colors">
           EQ
         </span>
 
         {selectedPreset === 'auto' && (
-          <span className="hidden md:inline-flex items-center text-[9px] px-1.5 py-0.2 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 font-medium">
+          <span className="hidden md:inline-flex items-center text-[9px] px-1.5 py-0.2 rounded-md bg-white/10 text-zinc-200 border border-white/15 font-mono">
             {detectedGenre}
           </span>
         )}
@@ -215,24 +215,24 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
 
       {/* Interactive Modal / Popover */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-[#0e101a] border border-white/10 rounded-3xl shadow-2xl p-6 sm:p-7 space-y-6 text-zinc-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200">
+          <div className="w-full max-w-lg bg-[#050507] border border-white/15 rounded-3xl shadow-2xl p-6 sm:p-7 space-y-6 text-zinc-200">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-600 to-cyan-500 flex items-center justify-center text-white shadow-lg shadow-violet-900/40">
+                <div className="w-10 h-10 rounded-2xl bg-white text-black flex items-center justify-center shadow-lg shadow-white/10 font-bold">
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center space-x-2">
                     <span>Interactive Visual Equalizer</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950 text-violet-300 border border-violet-500/30 font-mono">
-                      Gemini Adaptive
+                    <span className="text-[10px] px-2 py-0.5 rounded-md bg-white/10 text-white border border-white/20 font-mono">
+                      Pixel DSP
                     </span>
                   </h3>
-                  <p className="text-xs text-zinc-400">
-                    Active Song Genre:{' '}
-                    <span className="text-cyan-300 font-semibold">{detectedGenre}</span> •{' '}
+                  <p className="text-xs text-zinc-400 font-mono">
+                    Active Profile:{' '}
+                    <span className="text-white font-semibold">{detectedGenre}</span> •{' '}
                     {currentTrack?.title || 'Audio Stream'}
                   </p>
                 </div>
@@ -247,30 +247,30 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
             </div>
 
             {/* Live Frequency Spectrum Visualization */}
-            <div className="p-4 rounded-2xl bg-[#08090e] border border-white/5 space-y-2">
+            <div className="p-4 rounded-2xl bg-black/60 border border-white/10 space-y-2">
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
                   Live Response Spectrum
                 </span>
-                <span className="text-[11px] text-violet-400 font-medium flex items-center space-x-1">
-                  <Sparkles className="w-3 h-3" />
+                <span className="text-[11px] text-white font-medium flex items-center space-x-1 font-mono">
+                  <Sparkles className="w-3 h-3 text-white" />
                   <span>
                     {selectedPreset === 'auto'
-                      ? `Gemini AI: ${detectedGenre} Tuning`
+                      ? `Adaptive: ${detectedGenre}`
                       : GENRE_PRESETS[selectedPreset]?.label}
                   </span>
                 </span>
               </div>
 
-              {/* 12-bar animated graphic visualizer */}
-              <div className="h-24 w-full flex items-end justify-between px-2 pt-2 gap-1.5 bg-[#0b0d14] rounded-xl border border-white/5 overflow-hidden">
+              {/* 12-bar pixel graphic visualizer */}
+              <div className="h-24 w-full flex items-end justify-between px-2 pt-2 gap-1.5 bg-black/80 rounded-xl border border-white/10 overflow-hidden">
                 {animatedHeights.concat([50, 65, 45, 60]).map((h, i) => (
                   <div key={i} className="flex-1 flex flex-col justify-end items-center h-full">
                     <div
-                      className={`w-full rounded-t transition-all duration-150 ${
+                      className={`w-full rounded-t-sm transition-all duration-150 ${
                         isPlaying
-                          ? 'bg-gradient-to-t from-violet-600 via-cyan-400 to-emerald-400'
-                          : 'bg-zinc-700'
+                          ? 'bg-gradient-to-t from-zinc-500 via-zinc-200 to-white shadow-[0_0_8px_rgba(255,255,255,0.4)]'
+                          : 'bg-zinc-800'
                       }`}
                       style={{
                         height: `${h}%`,
@@ -284,7 +284,7 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
 
             {/* Presets Grid */}
             <div className="space-y-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 font-mono">
                 Acoustic Presets:
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -295,15 +295,15 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
                     <button
                       key={key}
                       onClick={() => selectPreset(key)}
-                      className={`px-3 py-2 rounded-xl text-xs text-left transition-all border ${
+                      className={`px-3 py-2 rounded-xl text-xs text-left transition-all border font-mono ${
                         isSelected
-                          ? 'bg-violet-600/30 border-violet-500 text-white shadow-md shadow-violet-950/40 font-semibold'
-                          : 'bg-white/[0.03] border-white/5 text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                          ? 'bg-white text-black border-white shadow-md font-bold'
+                          : 'bg-white/[0.04] border-white/10 text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="truncate">{preset.label}</span>
-                        {isSelected && <Check className="w-3 h-3 text-cyan-400 flex-shrink-0" />}
+                        {isSelected && <Check className="w-3 h-3 text-black flex-shrink-0" />}
                       </div>
                     </button>
                   );
@@ -314,19 +314,19 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
             {/* 5-Band Interactive Gain Sliders */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 font-mono">
                   Frequency Band Adjustment (+/- 12 dB):
                 </span>
                 <button
                   onClick={resetEQ}
-                  className="flex items-center space-x-1 text-[11px] text-zinc-400 hover:text-cyan-400 transition-colors"
+                  className="flex items-center space-x-1 text-[11px] text-zinc-400 hover:text-white transition-colors font-mono"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>Reset to Auto</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-5 gap-3 p-4 rounded-2xl bg-[#08090e] border border-white/5">
+              <div className="grid grid-cols-5 gap-3 p-4 rounded-2xl bg-black/60 border border-white/10">
                 {FREQ_LABELS.map((item, idx) => {
                   const gain = effectiveGains[idx] || 0;
                   return (
@@ -343,7 +343,7 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
                           step={1}
                           value={gain}
                           onChange={(e) => handleBandChange(idx, parseInt(e.target.value, 10))}
-                          className="h-24 w-1.5 appearance-none bg-zinc-800 rounded-lg cursor-pointer accent-violet-400"
+                          className="h-24 w-1.5 appearance-none bg-zinc-800 rounded-lg cursor-pointer accent-white"
                           style={{
                             writingMode: 'vertical-lr',
                             direction: 'rtl',
@@ -351,7 +351,7 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
                         />
                       </div>
                       <div className="text-center">
-                        <p className="text-[11px] font-bold text-zinc-300">{item.label}</p>
+                        <p className="text-[11px] font-bold text-zinc-300 font-mono">{item.label}</p>
                         <p className="text-[9px] font-mono text-zinc-500">{item.freq}</p>
                       </div>
                     </div>
@@ -361,13 +361,13 @@ export const VisualEqualizer: React.FC<VisualEqualizerProps> = ({ currentTrack, 
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs text-zinc-400">
+            <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs text-zinc-400 font-mono">
               <p className="text-[11px] text-zinc-500">
-                Adjustments apply in real-time across both YouTube & Audio streams.
+                Real-time DSP applied to licensed & streaming playback.
               </p>
               <button
                 onClick={() => setIsOpen(false)}
-                className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold transition-all shadow-lg shadow-violet-900/40"
+                className="px-5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 font-bold transition-all shadow-lg shadow-white/10"
               >
                 Apply & Close
               </button>
