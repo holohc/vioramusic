@@ -291,9 +291,14 @@ export const VideoPlayerContainer: React.FC = () => {
           )}
 
           <button
-            onClick={() => setVideoContainerState('closed')}
+            onClick={() => {
+              if (isYouTubeTrack && isPlaying) {
+                togglePlayPause();
+              }
+              setVideoContainerState('closed');
+            }}
             className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
-            title="Hide video (audio continues in background)"
+            title={isYouTubeTrack ? 'Close and pause video' : 'Close video player'}
           >
             <X className="w-3.5 h-3.5" />
           </button>

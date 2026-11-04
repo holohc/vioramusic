@@ -48,6 +48,8 @@ export const PlayerBar: React.FC = () => {
     setVideoContainerState,
     setIsExpanded,
     activeMoodPattern,
+    playbackError,
+    clearPlaybackError,
   } = usePlayer();
 
   const { isFavorite, toggleFavorite } = useLibrary();
@@ -66,6 +68,19 @@ export const PlayerBar: React.FC = () => {
 
   return (
     <div className="fixed bottom-[calc(50px+max(env(safe-area-inset-bottom,0px),8px))] lg:bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-2xl border-t border-white/10 shadow-2xl transition-all">
+      {/* Network / Stream Recovery Alert */}
+      {playbackError && (
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5 flex items-center justify-between text-[11px] text-amber-200 animate-in fade-in">
+          <span>{playbackError}</span>
+          <button
+            onClick={clearPlaybackError}
+            className="text-[10px] text-amber-300 font-semibold hover:text-white px-2 py-0.5 rounded bg-black/40 ml-2"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Accurate Scrubber with Smooth Dragging */}
       <AudioSeekBar
         currentTime={currentTime}

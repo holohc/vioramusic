@@ -70,6 +70,8 @@ interface PlayerContextType {
   isAnalyzingTaste: boolean;
   smartShufflePlaylist: (tracks: Track[], startTrack?: Track) => void;
   activeMoodPattern: string;
+  playbackError: string | null;
+  clearPlaybackError: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -129,9 +131,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
-  const silentKeepAliveRef = useRef<HTMLAudioElement | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const keepAliveOscillatorRef = useRef<OscillatorNode | null>(null);
+  const currentTrackRef = useRef<Track | null>(null);
+  const currentTimeRef = useRef<number>(0);
+  const isPlayingRef = useRef<boolean>(false);
+  const retryCountRef = useRef<number>(0);
+  const reconnectTimerRef = useRef<any>(null);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
+
   const lastDeviceSyncRef = useRef<number>(0);
   const playDurationTrackedRef = useRef<number>(0);
   const lastPlayEventLoggedRef = useRef<string | null>(null);
@@ -141,6 +147,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playNext: () => {},
     playPrevious: () => {},
   });
+
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+  }, [currentTrack]);
+
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
+
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  const clearPlaybackError = () => {
+    setPlaybackError(null);
+  };
 
   const playbackMode: 'youtube' | 'licensed_audio' =
     currentTrack?.provider === 'licensed_audio' ? 'licensed_audio' : 'youtube';
@@ -197,95 +219,43 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [currentTrack, currentTime, isPlaying]);
 
-  // Background Audio Keep-Alive for mobile Safari and Chrome background playback
+  // Network Online / Offline auto-recovery for uninterrupted background playback
   useEffect(() => {
-    const silentAudio = new Audio(
-      'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
-    );
-    silentAudio.loop = true;
-    silentAudio.volume = 0.01;
-    silentKeepAliveRef.current = silentAudio;
+    const handleOnline = () => {
+      setPlaybackError(null);
+      if (
+        isPlayingRef.current &&
+        currentTrackRef.current?.provider === 'licensed_audio' &&
+        audioElementRef.current?.paused
+      ) {
+        audioElementRef.current.play().catch(() => {});
+      }
+    };
+    const handleOffline = () => {
+      setPlaybackError('Network connection lost. Playback will resume when reconnected.');
+    };
 
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     return () => {
-      silentAudio.pause();
-      silentAudio.src = '';
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
-  // Web Audio keepalive engine for unrestricted mobile background playback
+  // Standard user activation hook (no hacks or artificial audio)
   const unlockAudioContext = () => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioCtx();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-
-      if (!keepAliveOscillatorRef.current && ctx.state === 'running') {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(25, ctx.currentTime);
-        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        // Real Android Web Background Streaming Anchor:
-        // Connect live MediaStream directly to top-level HTML5 audio element
-        if (typeof (ctx as any).createMediaStreamDestination === 'function' && silentKeepAliveRef.current) {
-          try {
-            const streamDest = (ctx as any).createMediaStreamDestination();
-            gain.connect(streamDest);
-            if (!silentKeepAliveRef.current.srcObject) {
-              silentKeepAliveRef.current.srcObject = streamDest.stream;
-              silentKeepAliveRef.current.play().catch(() => {});
-            }
-          } catch {
-            // Audio data URI fallback handles it
-          }
-        }
-
-        osc.start();
-        keepAliveOscillatorRef.current = osc;
-      }
-    } catch {
-      // AudioContext fallback
-    }
+    // Standards-compliant user activation
   };
 
-  // Continuous background audio keepalive & visibility monitor (Android Chrome / Mobile Safari)
+  // Maintain audio playback without unwanted pausing on visibilitychange or tab switch
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (document.hidden) {
-        if (isPlaying) {
-          silentKeepAliveRef.current?.play().catch(() => {});
-          if (audioCtxRef.current?.state === 'suspended') {
-            audioCtxRef.current.resume().catch(() => {});
-          }
-        }
-      } else {
-        if (isPlaying) {
-          silentKeepAliveRef.current?.play().catch(() => {});
-          if (playbackMode === 'licensed_audio') {
-            if (audioElementRef.current?.paused) {
-              audioElementRef.current.play().catch(() => {});
-            }
-          } else {
-            const player = window.__viora_yt_player;
-            if (player && typeof player.getPlayerState === 'function') {
-              try {
-                if (player.getPlayerState() === 2) {
-                  player.playVideo();
-                }
-              } catch {
-                // ignore
-              }
-            }
+      // Never pause audio when page is hidden or screen is locked
+      if (!document.hidden && isPlayingRef.current) {
+        if (currentTrackRef.current?.provider === 'licensed_audio') {
+          if (audioElementRef.current?.paused) {
+            audioElementRef.current.play().catch(() => {});
           }
         }
       }
@@ -295,7 +265,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isPlaying, playbackMode]);
+  }, []);
 
   // Android Screen Wake Lock API: prevents device sleep and keeps audio focus
   useEffect(() => {
@@ -374,6 +344,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const handlePlaying = () => {
       setIsPlaying(true);
       setIsBuffering(false);
+      setPlaybackError(null);
+      retryCountRef.current = 0;
     };
 
     const handleWaiting = () => {
@@ -384,10 +356,33 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       handleTrackEnded();
     };
 
-    const handleError = (e: any) => {
-      console.warn('HTML5 audio error:', e);
+    const handleError = () => {
+      const err = audio.error;
+      console.warn('HTML5 audio stream error:', err);
       setIsBuffering(false);
-      setIsPlaying(false);
+
+      const track = currentTrackRef.current;
+      if (retryCountRef.current < 2 && track && track.provider === 'licensed_audio' && track.audioUrl) {
+        retryCountRef.current += 1;
+        setPlaybackError('Stream buffering interrupted. Reconnecting...');
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = setTimeout(() => {
+          if (audioElementRef.current && track?.audioUrl) {
+            audioElementRef.current.src = track.audioUrl;
+            if (currentTimeRef.current > 0) audioElementRef.current.currentTime = currentTimeRef.current;
+            audioElementRef.current
+              .play()
+              .then(() => {
+                setPlaybackError(null);
+                setIsPlaying(true);
+              })
+              .catch(() => {});
+          }
+        }, 1200 * retryCountRef.current);
+      } else {
+        setIsPlaying(false);
+        setPlaybackError('Unable to load audio stream. Please check network connection.');
+      }
     };
 
     audio.addEventListener('timeupdate', handleTimeUpdate);
@@ -505,7 +500,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [currentTrack, isPlaying, currentTime]);
 
   const pausePlayback = () => {
-    silentKeepAliveRef.current?.pause();
     if (audioElementRef.current && !audioElementRef.current.paused) {
       audioElementRef.current.pause();
     }
@@ -521,9 +515,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playPlayback = () => {
-    unlockAudioContext();
     requestNotificationPermission();
-    silentKeepAliveRef.current?.play().catch(() => {});
 
     if (playbackMode === 'licensed_audio' && audioElementRef.current) {
       // Ensure YouTube player is stopped/paused when playing licensed audio
@@ -531,7 +523,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (player && typeof player.pauseVideo === 'function') {
         try { player.pauseVideo(); } catch {}
       }
-      audioElementRef.current.play().catch((err) => console.warn('Audio play prevented:', err));
+      audioElementRef.current.play().catch((err) => {
+        console.warn('Audio play prevented:', err);
+        setPlaybackError('Press Play to start audio stream.');
+      });
     } else {
       // Ensure HTML5 audio is paused when playing YouTube
       if (audioElementRef.current && !audioElementRef.current.paused) {
@@ -550,32 +545,52 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
-    unlockAudioContext();
-    silentKeepAliveRef.current?.play().catch(() => {});
     playDurationTrackedRef.current = 0;
     setCurrentTime(0);
-    setCurrentTrack(track);
 
-    // Requirement: Immediately open mini video in song automatically by default without lag
-    setVideoContainerState((prevState) => (prevState === 'closed' ? 'minimized' : prevState));
+    // Auto-Route to background audio when available (Confirmed Decision 1)
+    let targetTrack = track;
+    if (track.provider !== 'licensed_audio') {
+      const match = VERIFIED_CATALOG.find(
+        (c) =>
+          c.provider === 'licensed_audio' &&
+          c.audioUrl &&
+          (c.id === track.id || c.title.toLowerCase() === track.title.toLowerCase())
+      );
+      if (match) {
+        targetTrack = match;
+      }
+    }
+
+    setCurrentTrack(targetTrack);
+    setIsExpanded(false); // Docked Mini-Player default posture (Confirmed Decision 3)
+
+    // Dual-Engine Container State:
+    // Engine B (licensed background audio): close video container to prevent visual clutter
+    // Engine A (YouTube music discovery): visible video player in minimized/theater mode
+    if (targetTrack.provider === 'licensed_audio') {
+      setVideoContainerState('closed');
+    } else {
+      setVideoContainerState((prevState) => (prevState === 'closed' ? 'minimized' : prevState));
+    }
 
     if (newQueue && newQueue.length > 0) {
       setQueue(newQueue);
-      const idx = newQueue.findIndex((t) => t.id === track.id);
+      const idx = newQueue.findIndex((t) => t.id === targetTrack.id);
       setQueueIndex(idx >= 0 ? idx : 0);
     } else {
       // Auto queue creation & addition: automatically build continuous taste queue around this track
-      const existingIds = new Set([track.id]);
-      const lang = track.language?.toLowerCase() || '';
-      const genre = track.genre?.toLowerCase() || '';
-      const moods = track.moods?.map((m) => m.toLowerCase()) || [];
+      const existingIds = new Set([targetTrack.id]);
+      const lang = targetTrack.language?.toLowerCase() || '';
+      const genre = targetTrack.genre?.toLowerCase() || '';
+      const moods = targetTrack.moods?.map((m) => m.toLowerCase()) || [];
 
       const candidates = VERIFIED_CATALOG.filter((t) => !existingIds.has(t.id));
       const scored = candidates.map((cand) => {
         let score = 0;
         if (cand.language?.toLowerCase() === lang) score += 6;
         if (cand.genre?.toLowerCase() === genre) score += 4;
-        if (cand.artist?.toLowerCase() === track.artist?.toLowerCase()) score += 5;
+        if (cand.artist?.toLowerCase() === targetTrack.artist?.toLowerCase()) score += 5;
         if (cand.moods?.some((m) => moods.includes(m.toLowerCase()))) score += 3;
         if (favorites.some((f) => f.trackKey === cand.id.replace(/[^a-zA-Z0-9_-]/g, '_') || f.title.toLowerCase() === cand.title.toLowerCase())) score += 4;
         if (mostPlayedTracks.some((m) => m.trackKey === cand.id || m.title.toLowerCase() === cand.title.toLowerCase())) score += 3;
@@ -583,20 +598,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       scored.sort((a, b) => b.score - a.score);
       const autoTracks = scored.slice(0, 5).map((s) => s.track);
-      setQueue([track, ...autoTracks]);
+      setQueue([targetTrack, ...autoTracks]);
       setQueueIndex(0);
     }
 
     // Optimistic instant playback state
     setIsPlaying(true);
     setIsBuffering(false);
+    setPlaybackError(null);
+    retryCountRef.current = 0;
 
-    if (track.provider === 'licensed_audio' && track.audioUrl) {
+    if (targetTrack.provider === 'licensed_audio' && targetTrack.audioUrl) {
       if (window.__viora_yt_player && typeof window.__viora_yt_player.pauseVideo === 'function') {
         try { window.__viora_yt_player.pauseVideo(); } catch {}
       }
       if (audioElementRef.current) {
-        audioElementRef.current.src = track.audioUrl;
+        audioElementRef.current.src = targetTrack.audioUrl;
         audioElementRef.current.volume = isMuted ? 0 : volume;
         audioElementRef.current
           .play()
@@ -604,6 +621,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           .catch((err) => {
             console.warn('Playback autoplay policy prevented direct play:', err);
             setIsPlaying(false);
+            setPlaybackError('Playback was paused by browser autoplay policy. Press Play.');
           });
       }
     } else {
@@ -615,7 +633,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         try {
           // Immediately load and play with low-resolution fast buffering
           player.loadVideoById({
-            videoId: track.providerId,
+            videoId: targetTrack.providerId,
             suggestedQuality: 'small',
           });
           if (typeof player.playVideo === 'function') {
@@ -623,9 +641,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         } catch {
           try {
-            player.loadVideoById(track.providerId);
+            player.loadVideoById(targetTrack.providerId);
           } catch (err) {
             console.warn('YT loadVideoById error:', err);
+            setPlaybackError('Unable to load video.');
           }
         }
       }
@@ -1605,6 +1624,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isAnalyzingTaste,
         smartShufflePlaylist,
         activeMoodPattern,
+        playbackError,
+        clearPlaybackError,
       }}
     >
       {children}

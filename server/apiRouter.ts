@@ -219,6 +219,47 @@ apiRouter.get('/youtube/search', async (req: Request, res: Response) => {
   }
 });
 
+// Authorized Source Resolver API (Engine B vs Engine A)
+// Verifies whether a track has an authorized direct stream URL for background playback
+// Compliant: Never generates fake audio URLs or uses YouTube video IDs as audio URLs
+apiRouter.all('/music/resolve-stream', (req: Request, res: Response) => {
+  const trackId = (req.body?.trackId || req.query?.trackId || '') as string;
+  const provider = (req.body?.provider || req.query?.provider || '') as string;
+  const providerId = (req.body?.providerId || req.query?.providerId || '') as string;
+
+  const match = VERIFIED_CATALOG.find(
+    (t) => t.id === trackId || (providerId && t.providerId === providerId)
+  );
+
+  if (match && match.provider === 'licensed_audio' && match.audioUrl) {
+    res.json({
+      authorized: true,
+      backgroundCapable: true,
+      streamUrl: match.audioUrl,
+      format: 'audio/mpeg',
+      provider: 'licensed_audio',
+      track: {
+        id: match.id,
+        title: match.title,
+        artist: match.artist,
+        duration: match.duration,
+      },
+      message: 'Authorized direct stream ready for continuous background playback.',
+    });
+    return;
+  }
+
+  // For YouTube discovery tracks:
+  res.json({
+    authorized: false,
+    backgroundCapable: false,
+    requiresVideoPlayer: true,
+    provider: 'youtube',
+    providerId: match ? match.providerId : providerId,
+    message: 'YouTube Terms of Service require visible video player display. Background audio extraction is not authorized.',
+  });
+});
+
 // Instant Song / YouTube Resolution Endpoint
 // Accepts any song title, lyric query, or pasted YouTube link and resolves it via
 // YouTube Data API (videoEmbeddable=true) + Gemini Search Grounding + Language Disambiguation
