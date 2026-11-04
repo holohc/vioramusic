@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Track } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
-import { Play, Pause, Heart, MoreHorizontal, Plus, Radio, Disc3, Check } from 'lucide-react';
+import { Play, Pause, Heart, MoreHorizontal, Plus, Radio, Disc3, Check, Zap } from 'lucide-react';
 
 interface TrackItemProps {
   track: Track;
@@ -89,14 +89,21 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
             loading="lazy"
           />
-          {track.provider === 'licensed_audio' && (
+          {track.provider === 'engine_b' ? (
+            <span
+              title="Viora Engine B (MassTamilan Direct Stream)"
+              className="absolute bottom-0 right-0 p-0.5 bg-emerald-500 text-black font-pixel rounded-tl text-[7px]"
+            >
+              <Zap className="w-2.5 h-2.5 fill-black" />
+            </span>
+          ) : track.provider === 'licensed_audio' ? (
             <span
               title="Authorized Background Audio"
               className="absolute bottom-0 right-0 p-0.5 bg-white text-black font-pixel rounded-tl text-[7px]"
             >
               <Radio className="w-2.5 h-2.5" />
             </span>
-          )}
+          ) : null}
         </div>
 
         {/* Info */}

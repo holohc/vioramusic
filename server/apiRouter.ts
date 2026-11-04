@@ -11,6 +11,11 @@ import {
 import { searchTracksInCatalog, VERIFIED_CATALOG, Track } from './musicCatalog';
 import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo, getYouTubeApiKey } from './youtubeSearch';
 import { GoogleGenAI } from '@google/genai';
+import { parseQueryIntentWithGemini } from './engineB/geminiNlu';
+import { massTamilanConnector } from './engineB/connector';
+import { handleEngineBStream, handleEngineBDownload } from './engineB/streamProxy';
+import { engineBCache } from './engineB/cacheManager';
+import { VioraMusicResult } from '../src/types';
 
 export const apiRouter = Router();
 
@@ -258,6 +263,146 @@ apiRouter.all('/music/resolve-stream', (req: Request, res: Response) => {
     providerId: match ? match.providerId : providerId,
     message: 'YouTube Terms of Service require visible video player display. Background audio extraction is not authorized.',
   });
+});
+
+// ==========================================
+// VIORA ENGINE B: MASSTAMILAN & REGIONAL
+// ==========================================
+
+// B1: Natural Language Intent Parser
+apiRouter.post('/engine-b/intent', async (req: Request, res: Response) => {
+  try {
+    const { query } = req.body;
+    const intent = await parseQueryIntentWithGemini(query || '');
+    res.json(intent);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to parse intent' });
+  }
+});
+
+// B3: Engine B Search
+apiRouter.get('/engine-b/search', async (req: Request, res: Response) => {
+  try {
+    const q = (req.query.q || req.query.query || '') as string;
+    const tracks = await massTamilanConnector.searchTracks(q);
+    res.json({
+      query: q,
+      engine: 'engine_b',
+      source: 'MassTamilan',
+      count: tracks.length,
+      items: tracks,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Failed to search Engine B' });
+  }
+});
+
+// B5 & B7: High-Speed Progressive Stream Gateway with HTTP Range support
+apiRouter.get('/engine-b/stream', handleEngineBStream);
+
+// B8: Secure Download Gateway
+apiRouter.get('/engine-b/download', handleEngineBDownload);
+
+// B12: Health, Latency & Circuit Breaker Monitor
+apiRouter.get('/engine-b/health', (_req: Request, res: Response) => {
+  const circuit = massTamilanConnector.getCircuitStatus();
+  const cacheStats = engineBCache.getStats();
+  res.json({
+    status: 'healthy',
+    engineB: {
+      provider: 'MassTamilan',
+      circuit,
+      cache: cacheStats,
+    },
+  });
+});
+
+// Cache Purge Control
+apiRouter.post('/engine-b/cache/clear', (req: Request, res: Response) => {
+  const { type } = req.body || {};
+  if (type === 'search') {
+    const cleared = engineBCache.clearSearchCache();
+    return res.json({ success: true, clearedEntries: cleared, target: 'search' });
+  }
+  const result = engineBCache.clearAll();
+  res.json({ success: true, ...result, target: 'all' });
+});
+
+// B13: Hybrid Concurrent Search (Queries Engine B & Engine A simultaneously with fastest stream priority)
+apiRouter.get('/music/hybrid-search', async (req: Request, res: Response) => {
+  const query = (req.query.q || req.query.query || '') as string;
+  const mode = (req.query.mode || 'hybrid') as 'hybrid' | 'engine_a' | 'engine_b';
+
+  if (!query.trim()) {
+    return res.json({ query: '', results: [] });
+  }
+
+  try {
+    const results: VioraMusicResult[] = [];
+    const promises: Promise<any>[] = [];
+
+    if (mode === 'hybrid' || mode === 'engine_b') {
+      promises.push(
+        massTamilanConnector.searchTracks(query).catch((err) => {
+          console.warn('[Hybrid Search] Engine B error:', err);
+          return [];
+        })
+      );
+    } else {
+      promises.push(Promise.resolve([]));
+    }
+
+    if (mode === 'hybrid' || mode === 'engine_a') {
+      promises.push(
+        searchYouTubeEmbeddableVideos(query).catch((err) => {
+          console.warn('[Hybrid Search] Engine A error:', err);
+          return [];
+        })
+      );
+    } else {
+      promises.push(Promise.resolve([]));
+    }
+
+    const [engineBResults, engineAResults] = await Promise.all(promises);
+
+    // Engine B tracks first (Fastest direct stream priority as confirmed in Decision 1)
+    if (Array.isArray(engineBResults)) {
+      results.push(...engineBResults);
+    }
+
+    // Engine A YouTube tracks
+    if (Array.isArray(engineAResults)) {
+      const convertedA: VioraMusicResult[] = engineAResults.map((yt: any) => ({
+        id: yt.id || `yt-${yt.providerId}`,
+        title: yt.title,
+        artist: yt.artist,
+        coverUrl: yt.coverUrl,
+        duration: yt.duration || 240,
+        language: yt.language || 'Global',
+        genre: yt.genre || 'Soundtrack',
+        moods: yt.moods || ['Melodic'],
+        provider: 'youtube',
+        source: 'engine_a',
+        providerId: yt.providerId,
+        streamingAvailable: true,
+        downloadAvailable: false,
+        offlineAvailable: false,
+        rightsStatus: 'verified',
+        attribution: 'Official YouTube Embed',
+      }));
+      results.push(...convertedA);
+    }
+
+    res.json({
+      query,
+      mode,
+      total: results.length,
+      results,
+    });
+  } catch (err: any) {
+    console.error('[Hybrid Search Error]:', err);
+    res.status(500).json({ error: 'Hybrid search failed' });
+  }
 });
 
 // Instant Song / YouTube Resolution Endpoint

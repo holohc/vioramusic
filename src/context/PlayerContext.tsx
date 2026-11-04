@@ -6,6 +6,7 @@ import { updateMediaSession, showTrackNotification, requestNotificationPermissio
 import { matchCatalogInstantly, extractDirectYouTubeVideoId, directClientYouTubeSearch } from '../utils/directApiFallback';
 import { saveDevicePlaybackSession, loadDevicePlaybackSession } from '../utils/deviceManager';
 import { VERIFIED_CATALOG } from '../../server/musicCatalog';
+import { getOfflineTrack, updateLastPlayedOfflineTrack } from '../utils/offlineStorage';
 
 declare global {
   interface Window {
@@ -36,7 +37,9 @@ interface PlayerContextType {
   repeatMode: 'off' | 'all' | 'one';
   queue: Track[];
   queueIndex: number;
-  playbackMode: 'youtube' | 'licensed_audio';
+  playbackMode: 'youtube' | 'licensed_audio' | 'engine_b';
+  audioQuality: '128k' | '320k';
+  setAudioQuality: (quality: '128k' | '320k') => void;
   isBuffering: boolean;
   isExpanded: boolean;
   showYouTubeEmbed: boolean;
@@ -164,8 +167,50 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setPlaybackError(null);
   };
 
-  const playbackMode: 'youtube' | 'licensed_audio' =
-    currentTrack?.provider === 'licensed_audio' ? 'licensed_audio' : 'youtube';
+  const playbackMode: 'youtube' | 'licensed_audio' | 'engine_b' =
+    currentTrack?.provider === 'engine_b'
+      ? 'engine_b'
+      : currentTrack?.provider === 'licensed_audio'
+      ? 'licensed_audio'
+      : 'youtube';
+
+  const [audioQuality, setAudioQualityState] = useState<'128k' | '320k'>(() => {
+    try {
+      const saved = localStorage.getItem('viora_audio_quality');
+      if (saved === '320k' || saved === '128k') return saved as '128k' | '320k';
+      return '128k'; // Default Data Saver per Decision 2
+    } catch {
+      return '128k';
+    }
+  });
+
+  const setAudioQuality = (newQuality: '128k' | '320k') => {
+    setAudioQualityState(newQuality);
+    try {
+      localStorage.setItem('viora_audio_quality', newQuality);
+    } catch {}
+
+    if (
+      currentTrack &&
+      (currentTrack.provider === 'engine_b' || currentTrack.provider === 'licensed_audio') &&
+      audioElementRef.current
+    ) {
+      const currentPos = audioElementRef.current.currentTime;
+      const wasPlaying = !audioElementRef.current.paused;
+      const targetSrc =
+        newQuality === '320k' && currentTrack.quality320Url
+          ? currentTrack.quality320Url
+          : currentTrack.quality128Url || currentTrack.audioUrl;
+
+      if (targetSrc && audioElementRef.current.src !== targetSrc) {
+        audioElementRef.current.src = targetSrc;
+        audioElementRef.current.currentTime = currentPos;
+        if (wasPlaying) {
+          audioElementRef.current.play().catch(() => {});
+        }
+      }
+    }
+  };
 
   // Restore remembered song and position on this specific device from Firebase / local storage
   useEffect(() => {
@@ -517,8 +562,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const playPlayback = () => {
     requestNotificationPermission();
 
-    if (playbackMode === 'licensed_audio' && audioElementRef.current) {
-      // Ensure YouTube player is stopped/paused when playing licensed audio
+    if ((playbackMode === 'licensed_audio' || playbackMode === 'engine_b') && audioElementRef.current) {
+      // Ensure YouTube player is stopped/paused when playing licensed or Engine B audio
       const player = window.__viora_yt_player;
       if (player && typeof player.pauseVideo === 'function') {
         try { player.pauseVideo(); } catch {}
@@ -548,12 +593,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playDurationTrackedRef.current = 0;
     setCurrentTime(0);
 
-    // Auto-Route to background audio when available (Confirmed Decision 1)
+    // Auto-Route to background audio when available
     let targetTrack = track;
-    if (track.provider !== 'licensed_audio') {
+    if (track.provider !== 'licensed_audio' && track.provider !== 'engine_b') {
       const match = VERIFIED_CATALOG.find(
         (c) =>
-          c.provider === 'licensed_audio' &&
+          (c.provider === 'licensed_audio' || c.provider === 'engine_b') &&
           c.audioUrl &&
           (c.id === track.id || c.title.toLowerCase() === track.title.toLowerCase())
       );
@@ -563,12 +608,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     setCurrentTrack(targetTrack);
-    setIsExpanded(false); // Docked Mini-Player default posture (Confirmed Decision 3)
+    setIsExpanded(false); // Docked Mini-Player default posture
+
+    const isAudioEngine = targetTrack.provider === 'licensed_audio' || targetTrack.provider === 'engine_b';
 
     // Dual-Engine Container State:
-    // Engine B (licensed background audio): close video container to prevent visual clutter
-    // Engine A (YouTube music discovery): visible video player in minimized/theater mode
-    if (targetTrack.provider === 'licensed_audio') {
+    // Engine B / Licensed background audio: close video container
+    // Engine A (YouTube): visible video player in minimized/theater mode
+    if (isAudioEngine) {
       setVideoContainerState('closed');
     } else {
       setVideoContainerState((prevState) => (prevState === 'closed' ? 'minimized' : prevState));
@@ -579,7 +626,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const idx = newQueue.findIndex((t) => t.id === targetTrack.id);
       setQueueIndex(idx >= 0 ? idx : 0);
     } else {
-      // Auto queue creation & addition: automatically build continuous taste queue around this track
+      // Auto queue creation & addition
       const existingIds = new Set([targetTrack.id]);
       const lang = targetTrack.language?.toLowerCase() || '';
       const genre = targetTrack.genre?.toLowerCase() || '';
@@ -608,20 +655,52 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setPlaybackError(null);
     retryCountRef.current = 0;
 
-    if (targetTrack.provider === 'licensed_audio' && targetTrack.audioUrl) {
+    if (isAudioEngine) {
       if (window.__viora_yt_player && typeof window.__viora_yt_player.pauseVideo === 'function') {
         try { window.__viora_yt_player.pauseVideo(); } catch {}
       }
       if (audioElementRef.current) {
-        audioElementRef.current.src = targetTrack.audioUrl;
-        audioElementRef.current.volume = isMuted ? 0 : volume;
-        audioElementRef.current
-          .play()
-          .then(() => setIsPlaying(true))
-          .catch((err) => {
-            console.warn('Playback autoplay policy prevented direct play:', err);
-            setIsPlaying(false);
-            setPlaybackError('Playback was paused by browser autoplay policy. Press Play.');
+        // 1. Check Offline Storage Vault first (0ms instantaneous playback)
+        getOfflineTrack(targetTrack.id)
+          .then((offline) => {
+            if (offline && offline.blob && audioElementRef.current) {
+              const blobUrl = URL.createObjectURL(offline.blob);
+              audioElementRef.current.src = blobUrl;
+              audioElementRef.current.volume = isMuted ? 0 : volume;
+              audioElementRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+              updateLastPlayedOfflineTrack(targetTrack.id);
+              return;
+            }
+
+            // 2. High-speed progressive stream URL (Data Saver 128k or HD 320k)
+            const streamUrl =
+              audioQuality === '320k' && targetTrack.quality320Url
+                ? targetTrack.quality320Url
+                : targetTrack.audioUrl ||
+                  targetTrack.quality128Url ||
+                  `/api/engine-b/stream?sourceId=${encodeURIComponent(targetTrack.providerId || targetTrack.id)}&q=${audioQuality}`;
+
+            if (audioElementRef.current) {
+              audioElementRef.current.src = streamUrl;
+              audioElementRef.current.volume = isMuted ? 0 : volume;
+              audioElementRef.current
+                .play()
+                .then(() => setIsPlaying(true))
+                .catch((err) => {
+                  console.warn('Playback autoplay policy prevented direct play:', err);
+                  setIsPlaying(false);
+                  setPlaybackError('Playback was paused by browser autoplay policy. Press Play.');
+                });
+            }
+          })
+          .catch(() => {
+            const streamUrl =
+              targetTrack.audioUrl ||
+              `/api/engine-b/stream?sourceId=${encodeURIComponent(targetTrack.providerId || targetTrack.id)}&q=${audioQuality}`;
+            if (audioElementRef.current) {
+              audioElementRef.current.src = streamUrl;
+              audioElementRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+            }
           });
       }
     } else {
@@ -1626,6 +1705,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeMoodPattern,
         playbackError,
         clearPlaybackError,
+        audioQuality,
+        setAudioQuality,
       }}
     >
       {children}

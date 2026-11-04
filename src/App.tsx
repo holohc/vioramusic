@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ViewType } from './types';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LibraryProvider } from './context/LibraryContext';
+import { DownloadProvider } from './context/DownloadContext';
 import { PlayerProvider } from './context/PlayerContext';
 import { Sidebar } from './components/Sidebar';
 import { Navbar } from './components/Navbar';
@@ -213,9 +214,11 @@ export default function App() {
   return (
     <AuthProvider>
       <LibraryProvider>
-        <PlayerProvider>
-          <AppContent />
-        </PlayerProvider>
+        <DownloadProvider>
+          <PlayerProvider>
+            <AppContent />
+          </PlayerProvider>
+        </DownloadProvider>
       </LibraryProvider>
     </AuthProvider>
   );

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Track, Playlist } from '../types';
 import { useLibrary } from '../context/LibraryContext';
 import { usePlayer } from '../context/PlayerContext';
+import { useDownloads } from '../context/DownloadContext';
 import { TrackItem } from '../components/TrackItem';
 import {
   ListMusic,
@@ -17,10 +18,14 @@ import {
   RotateCw,
   Compass,
   Shuffle,
+  Download,
+  Pin,
+  HardDrive,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface LibraryViewProps {
-  initialTab?: 'playlists' | 'favorites' | 'recently_played' | 'most_played';
+  initialTab?: 'playlists' | 'favorites' | 'recently_played' | 'most_played' | 'downloads';
   onNavigateToViora: (prompt: string) => void;
 }
 
@@ -41,8 +46,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   } = useLibrary();
 
   const { playTrack, smartShufflePlaylist, activeMoodPattern } = usePlayer();
+  const { offlineTracks, storageUsage, togglePinTrack, deleteDownloadedTrack } = useDownloads();
 
-  const [activeTab, setActiveTab] = useState<'playlists' | 'favorites' | 'recently_played' | 'most_played'>(
+  const [activeTab, setActiveTab] = useState<'playlists' | 'favorites' | 'recently_played' | 'most_played' | 'downloads'>(
     initialTab
   );
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
@@ -166,6 +172,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           >
             <Clock className="w-3.5 h-3.5" />
             <span>History</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('downloads')}
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-xl whitespace-nowrap transition-all ${
+              activeTab === 'downloads'
+                ? 'bg-white text-black font-semibold shadow-md'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Offline Vault ({offlineTracks.length})</span>
           </button>
         </div>
       </div>
@@ -519,6 +537,143 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <p className="text-sm text-zinc-400">No listening history recorded yet.</p>
               <p className="text-xs text-zinc-500">
                 Play any track and it will automatically be remembered here.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Offline Vault Tab */}
+      {activeTab === 'downloads' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-[#0a0c13] border border-white/10">
+            <div className="flex items-center space-x-3">
+              <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <HardDrive className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center space-x-2">
+                  <span>Offline Music Vault</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono">
+                    {storageUsage.formattedSize}
+                  </span>
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {offlineTracks.length} tracks saved • {storageUsage.pinnedCount} pinned • Unpinned auto-evicted after 14 days
+                </p>
+              </div>
+            </div>
+
+            {offlineTracks.length > 0 && (
+              <button
+                onClick={() => {
+                  const tracksToPlay: Track[] = offlineTracks.map((t) => ({
+                    id: t.id,
+                    title: t.title,
+                    artist: t.artist,
+                    album: t.album,
+                    movie: t.movie,
+                    coverUrl: t.coverUrl,
+                    duration: t.duration,
+                    provider: 'engine_b',
+                    providerId: t.id,
+                    language: 'Offline',
+                    genre: 'Downloaded',
+                    moods: ['Offline'],
+                  }));
+                  playTrack(tracksToPlay[0], tracksToPlay);
+                }}
+                className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition-all active:scale-95 shadow-md flex-shrink-0"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Play Offline Songs</span>
+              </button>
+            )}
+          </div>
+
+          {offlineTracks.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {offlineTracks.map((track) => {
+                const trackObj: Track = {
+                  id: track.id,
+                  title: track.title,
+                  artist: track.artist,
+                  album: track.album,
+                  movie: track.movie,
+                  coverUrl: track.coverUrl,
+                  duration: track.duration,
+                  provider: 'engine_b',
+                  providerId: track.id,
+                  language: 'Tamil',
+                  genre: 'Offline',
+                  moods: ['Downloaded'],
+                };
+
+                return (
+                  <div
+                    key={track.id}
+                    className="flex items-center justify-between p-3 rounded-2xl bg-[#0a0a0c]/80 border border-white/10 hover:border-white/20 transition-all group"
+                  >
+                    <div
+                      onClick={() => playTrack(trackObj)}
+                      className="flex items-center space-x-3 truncate cursor-pointer flex-1"
+                    >
+                      <div className="relative w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 flex-shrink-0">
+                        <img src={track.coverUrl} alt="" className="w-full h-full object-cover" />
+                        <span className="absolute bottom-0 right-0 p-0.5 bg-emerald-500 text-black rounded-tl text-[8px] font-bold">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                        </span>
+                      </div>
+                      <div className="truncate">
+                        <p className="text-xs font-semibold text-white truncate">{track.title}</p>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          {track.artist} {track.movie ? `• ${track.movie}` : ''}
+                        </p>
+                        <div className="flex items-center space-x-2 text-[10px] text-zinc-500 font-mono mt-0.5">
+                          <span>{track.quality.toUpperCase()}</span>
+                          <span>•</span>
+                          <span>{(track.sizeBytes / (1024 * 1024)).toFixed(1)} MB</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-1.5 flex-shrink-0 pl-2">
+                      {/* Pin button */}
+                      <button
+                        onClick={() => togglePinTrack(track.id)}
+                        className={`p-2 rounded-xl border text-xs transition-colors ${
+                          track.isPinned
+                            ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                            : 'bg-white/5 border-white/10 text-zinc-500 hover:text-white'
+                        }`}
+                        title={
+                          track.isPinned
+                            ? 'Pinned: Forever saved (exempt from 14-day auto-eviction)'
+                            : 'Unpinned: Will auto-evict if unplayed for 14 days. Click to Pin.'
+                        }
+                      >
+                        <Pin className="w-3.5 h-3.5 fill-current" />
+                      </button>
+
+                      {/* Delete button */}
+                      <button
+                        onClick={() => deleteDownloadedTrack(track.id)}
+                        className="p-2 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        title="Delete from Offline Vault"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-16 text-center rounded-3xl bg-[#0a0a0c]/60 border border-white/10 p-8 space-y-3">
+              <Download className="w-8 h-8 text-zinc-500 mx-auto" />
+              <p className="text-sm text-zinc-300 font-semibold">No offline music downloaded yet</p>
+              <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+                Tap the Download button on any track or player bar to save songs for instant, data-free offline playback.
               </p>
             </div>
           )}

@@ -2,7 +2,7 @@ import React from 'react';
 import { Track } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
-import { Play, Pause, Heart, Radio, Youtube } from 'lucide-react';
+import { Play, Pause, Heart, Radio, Youtube, Zap } from 'lucide-react';
 
 interface TrackCardProps {
   track: Track;
@@ -44,8 +44,13 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
         />
 
         {/* Floating provider tag */}
-        <div className="absolute top-2 left-2 z-10 flex items-center space-x-1 px-2 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-[9px] font-pixel text-white border border-white/10">
-          {track.provider === 'licensed_audio' ? (
+        <div className="absolute top-2 left-2 z-10 flex items-center space-x-1 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-[9px] font-pixel text-white border border-white/10">
+          {track.provider === 'engine_b' ? (
+            <>
+              <Zap className="w-2.5 h-2.5 text-emerald-400 fill-emerald-400" />
+              <span className="text-emerald-300 font-bold">ENGINE B</span>
+            </>
+          ) : track.provider === 'licensed_audio' ? (
             <>
               <Radio className="w-2.5 h-2.5 text-white" />
               <span>BKG-AUDIO</span>

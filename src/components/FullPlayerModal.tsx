@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
+import { useDownloads } from '../context/DownloadContext';
 import { AudioSeekBar } from './AudioSeekBar';
 import { VisualEqualizer } from './VisualEqualizer';
 import {
@@ -23,6 +24,9 @@ import {
   Info,
   Tv,
   Sparkles,
+  Download,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 
 export const FullPlayerModal: React.FC = () => {
@@ -56,9 +60,12 @@ export const FullPlayerModal: React.FC = () => {
     cancelSleepTimer,
     activeMoodPattern,
     smartShufflePlaylist,
+    audioQuality,
+    setAudioQuality,
   } = usePlayer();
 
   const { isFavorite, toggleFavorite } = useLibrary();
+  const { startDownload, isDownloaded, isDownloading, getDownloadItem } = useDownloads();
   const [activeTab, setActiveTab] = useState<'now_playing' | 'queue' | 'lyrics'>('now_playing');
 
   if (!isExpanded || !currentTrack) return null;
@@ -226,7 +233,12 @@ export const FullPlayerModal: React.FC = () => {
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute top-3 left-3 flex items-center space-x-1.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-xs text-white border border-white/10">
-                  {currentTrack.provider === 'licensed_audio' ? (
+                  {currentTrack.provider === 'engine_b' ? (
+                    <>
+                      <Radio className="w-3 h-3 text-emerald-400" />
+                      <span>MassTamilan Engine B</span>
+                    </>
+                  ) : currentTrack.provider === 'licensed_audio' ? (
                     <>
                       <Radio className="w-3 h-3 text-cyan-400" />
                       <span>Authorized Background Audio</span>
@@ -270,7 +282,11 @@ export const FullPlayerModal: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="text-zinc-500">Source:</span>
                   <span className="font-medium text-zinc-200">
-                    {currentTrack.provider === 'licensed_audio' ? 'Direct Authorized Audio Stream' : 'YouTube Official Player API'}
+                    {currentTrack.provider === 'engine_b'
+                      ? 'MassTamilan High-Speed Audio Engine B'
+                      : currentTrack.provider === 'licensed_audio'
+                      ? 'Direct Authorized Audio Stream'
+                      : 'YouTube Official Player API'}
                   </span>
                 </div>
                 {currentTrack.attribution && (
@@ -293,6 +309,52 @@ export const FullPlayerModal: React.FC = () => {
                 >
                   <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
                   <span className="text-xs font-medium">{isFav ? 'Favorited' : 'Like'}</span>
+                </button>
+
+                {/* Download Button */}
+                {currentTrack.downloadAvailable !== false && (
+                  <button
+                    onClick={() => startDownload(currentTrack, audioQuality)}
+                    disabled={isDownloading(currentTrack.id)}
+                    className={`flex items-center space-x-2 px-4 py-2 rounded-xl border transition-colors ${
+                      isDownloaded(currentTrack.id)
+                        ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                        : isDownloading(currentTrack.id)
+                        ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 animate-pulse'
+                        : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {isDownloaded(currentTrack.id) ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        <span className="text-xs font-medium">Downloaded</span>
+                      </>
+                    ) : isDownloading(currentTrack.id) ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                        <span className="text-xs font-medium">Downloading {getDownloadItem(currentTrack.id)?.progress || 0}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4" />
+                        <span className="text-xs font-medium">Download</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {/* Audio Quality Toggle */}
+                <button
+                  onClick={() => setAudioQuality(audioQuality === '128k' ? '320k' : '128k')}
+                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl border text-xs font-mono font-bold transition-all ${
+                    audioQuality === '320k'
+                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                      : 'bg-white/5 border-white/10 text-zinc-300 hover:text-white hover:bg-white/10'
+                  }`}
+                  title="Toggle between 128 kbps Data Saver and 320 kbps HD Audio"
+                >
+                  <span className="text-zinc-500">QUALITY:</span>
+                  <span className="underline">{audioQuality === '320k' ? '320K HD' : '128K FAST'}</span>
                 </button>
 
                 {/* Equalizer */}

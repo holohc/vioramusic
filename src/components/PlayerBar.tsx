@@ -1,6 +1,7 @@
 import React from 'react';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
+import { useDownloads } from '../context/DownloadContext';
 import { AudioSeekBar } from './AudioSeekBar';
 import { VisualEqualizer } from './VisualEqualizer';
 import {
@@ -19,6 +20,8 @@ import {
   Clock,
   Sparkles,
   Loader2,
+  Download,
+  CheckCircle2,
 } from 'lucide-react';
 
 export const PlayerBar: React.FC = () => {
@@ -50,9 +53,12 @@ export const PlayerBar: React.FC = () => {
     activeMoodPattern,
     playbackError,
     clearPlaybackError,
+    audioQuality,
+    setAudioQuality,
   } = usePlayer();
 
   const { isFavorite, toggleFavorite } = useLibrary();
+  const { startDownload, isDownloaded, isDownloading, getDownloadItem } = useDownloads();
 
   if (!currentTrack) {
     return (
@@ -131,6 +137,49 @@ export const PlayerBar: React.FC = () => {
             title={isFav ? 'Favorited' : 'Like'}
           >
             <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+          </button>
+
+          {/* Engine B Download Button */}
+          {currentTrack.downloadAvailable !== false && (
+            <button
+              onClick={() => startDownload(currentTrack, audioQuality)}
+              disabled={isDownloading(currentTrack.id)}
+              className={`p-1.5 rounded-lg transition-colors flex-shrink-0 ${
+                isDownloaded(currentTrack.id)
+                  ? 'text-emerald-400 bg-emerald-500/10'
+                  : isDownloading(currentTrack.id)
+                  ? 'text-amber-400 animate-pulse'
+                  : 'text-zinc-500 hover:text-white hover:bg-white/5'
+              }`}
+              title={
+                isDownloaded(currentTrack.id)
+                  ? 'Downloaded & Ready in Offline Vault'
+                  : isDownloading(currentTrack.id)
+                  ? `Downloading ${getDownloadItem(currentTrack.id)?.progress || 0}%`
+                  : 'Download to Offline Vault'
+              }
+            >
+              {isDownloaded(currentTrack.id) ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              ) : isDownloading(currentTrack.id) ? (
+                <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+            </button>
+          )}
+
+          {/* Quality Selector Badge (128k Data Saver / 320k HD) */}
+          <button
+            onClick={() => setAudioQuality(audioQuality === '128k' ? '320k' : '128k')}
+            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition-all border ${
+              audioQuality === '320k'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
+                : 'bg-white/10 text-zinc-300 hover:text-white border-white/15'
+            }`}
+            title={`Audio Quality: ${audioQuality === '320k' ? '320 kbps HD Audio' : '128 kbps Data Saver'}. Click to toggle.`}
+          >
+            {audioQuality === '320k' ? '320K' : '128K'}
           </button>
         </div>
 

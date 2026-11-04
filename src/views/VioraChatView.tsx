@@ -148,7 +148,7 @@ How can I help you find your sound today?`,
 
       // Instant client-side music intelligence fallback
       const cleanQ = text.toLowerCase();
-      let matchedTracks = VERIFIED_CATALOG.filter(
+      let matchedTracks: Track[] = (VERIFIED_CATALOG as Track[]).filter(
         (t) =>
           cleanQ.includes(t.title.toLowerCase()) ||
           t.title.toLowerCase().includes(cleanQ) ||

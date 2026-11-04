@@ -9,9 +9,15 @@ export interface Track {
   moods: string[];
   coverUrl: string;
   duration: number; // in seconds
-  provider: 'youtube' | 'licensed_audio';
+  provider: 'youtube' | 'licensed_audio' | 'engine_b';
   providerId: string; // YouTube video ID or unique track identifier
   audioUrl?: string; // Direct streamable URL for licensed background audio
+  movie?: string;
+  quality128Url?: string;
+  quality320Url?: string;
+  streamingAvailable?: boolean;
+  downloadAvailable?: boolean;
+  offlineAvailable?: boolean;
   versionType?: 'original' | 'cover' | 'remix' | 'acoustic' | 'live' | 'instrumental';
   lyrics?: string;
   attribution?: string;

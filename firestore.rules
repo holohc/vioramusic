@@ -184,6 +184,15 @@ service cloud.firestore {
                       && incoming().id == existing().id;
         allow delete: if isOwner(uid);
       }
+
+      // Subcollection: DownloadMetadata (Viora Engine B Offline Registry)
+      match /download_metadata/{downloadId} {
+        allow get: if isOwner(uid);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidId(downloadId);
+        allow update: if isOwner(uid) && isValidId(downloadId);
+        allow delete: if isOwner(uid);
+      }
     }
   }
 }

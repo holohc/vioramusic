@@ -3,18 +3,98 @@ export interface Track {
   title: string;
   artist: string;
   album?: string;
+  movie?: string;
+  composers?: string;
   year?: string;
   language: string;
   genre: string;
   moods: string[];
   coverUrl: string;
   duration: number; // in seconds
-  provider: 'youtube' | 'licensed_audio';
+  provider: 'youtube' | 'licensed_audio' | 'engine_b';
+  source?: 'engine_a' | 'engine_b';
   providerId: string; // YouTube video ID or stream key
   audioUrl?: string; // Direct streamable URL for licensed background audio
+  quality128Url?: string; // 128kbps stream URL
+  quality320Url?: string; // 320kbps HD stream URL
+  streamingAvailable?: boolean;
+  downloadAvailable?: boolean;
+  offlineAvailable?: boolean;
+  rightsStatus?: 'verified' | 'restricted' | 'unknown';
+  quality?: '128k' | '320k' | 'auto';
   versionType?: 'original' | 'cover' | 'remix' | 'acoustic' | 'live' | 'instrumental';
   lyrics?: string;
   attribution?: string;
+}
+
+export interface MusicSearchIntent {
+  query: string;
+  language?: string;
+  artist?: string;
+  movie?: string;
+  album?: string;
+  genre?: string;
+  mood?: string;
+  year?: number;
+  instrumental?: boolean;
+  transliteration?: string;
+}
+
+export interface VioraMusicResult extends Track {
+  source: 'engine_a' | 'engine_b';
+  streamingAvailable: boolean;
+  downloadAvailable: boolean;
+  offlineAvailable: boolean;
+  rightsStatus: 'verified' | 'restricted' | 'unknown';
+}
+
+export type DownloadQuality = '128k' | '320k';
+
+export interface DownloadItem {
+  id: string;
+  trackId: string;
+  title: string;
+  artist: string;
+  movie?: string;
+  album?: string;
+  coverUrl: string;
+  quality: DownloadQuality;
+  status: 'pending' | 'downloading' | 'completed' | 'paused' | 'failed' | 'cancelled';
+  progress: number; // 0 to 100
+  downloadedBytes: number;
+  totalBytes: number;
+  speedBps?: number;
+  error?: string;
+  localBlobUrl?: string;
+  downloadedAt?: string;
+  isPinned?: boolean;
+}
+
+export interface OfflineStoredTrack {
+  id: string; // trackId
+  title: string;
+  artist: string;
+  movie?: string;
+  album?: string;
+  coverUrl: string;
+  duration: number;
+  quality: DownloadQuality;
+  mimeType: string;
+  sizeBytes: number;
+  downloadedAt: string;
+  lastPlayedAt: string;
+  isPinned: boolean; // if true, exempt from 14-day LRU auto eviction
+  blob: Blob;
+}
+
+export interface CacheStats {
+  offlineTrackCount: number;
+  totalStorageBytes: number;
+  oldestTrackDate?: string;
+  autoEvictionDays: number;
+  serverCacheHits: number;
+  serverCacheMisses: number;
+  lastEvictionRun?: string;
 }
 
 export interface UserProfile {

@@ -24,6 +24,8 @@ import {
   TrendingUp,
   Heart,
   Plus,
+  Radio,
+  Youtube,
 } from 'lucide-react';
 
 interface SearchViewProps {
@@ -69,6 +71,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [languageFilter, setLanguageFilter] = useState('All');
   const [genreFilter, setGenreFilter] = useState('All');
   const [versionType, setVersionType] = useState('all');
+  const [sourceMode, setSourceMode] = useState<'hybrid' | 'engine_b' | 'engine_a'>('hybrid');
+  const [nluIntent, setNluIntent] = useState<any>(null);
 
   // =========================================================================
   // 0ms INSTANT LIVE RELATED SONGS ENGINE (Matches immediately as user types)
@@ -140,14 +144,21 @@ export const SearchView: React.FC<SearchViewProps> = ({
       }
     }
 
-    return merged;
-  }, [query, instantLocalMatches, liveApiResults, activeBrowseTab, languageFilter, genreFilter, versionType]);
+    let filtered = merged;
+    if (sourceMode === 'engine_b') {
+      filtered = filtered.filter((t) => t.provider === 'engine_b' || t.provider === 'licensed_audio');
+    } else if (sourceMode === 'engine_a') {
+      filtered = filtered.filter((t) => t.provider === 'youtube');
+    }
+    return filtered;
+  }, [query, instantLocalMatches, liveApiResults, activeBrowseTab, languageFilter, genreFilter, versionType, sourceMode]);
 
-  // Run fast background live search (both client-side YouTube and server API)
+  // Run fast background live hybrid search (Engine B + Engine A + Gemini NLU)
   useEffect(() => {
     const cleanSearch = query.trim();
     if (!cleanSearch) {
       setLiveApiResults([]);
+      setNluIntent(null);
       setLoading(false);
       return;
     }
@@ -160,54 +171,84 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
     const timer = setTimeout(async () => {
       setLoading(true);
+
+      // Gemini NLU query intent parser for queries with 3+ words
+      if (cleanSearch.split(/\s+/).length >= 3) {
+        apiFetch('/api/engine-b/intent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: cleanSearch }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((intent) => {
+            if (!abortCtrl.signal.aborted && intent && (intent.artist || intent.movie || intent.mood || intent.year)) {
+              setNluIntent(intent);
+            }
+          })
+          .catch(() => {});
+      } else {
+        setNluIntent(null);
+      }
+
       try {
-        // 1. Direct Client-Side YouTube API (0ms server latency, ~150-250ms direct stream query)
+        // Concurrent Hybrid Search (MassTamilan Engine B + YouTube Engine A)
+        const hybridPromise = apiFetch(
+          `/api/music/hybrid-search?q=${encodeURIComponent(cleanSearch)}&mode=${sourceMode}`
+        );
+
+        // Client-side fallback promise
         const clientYtPromise = directClientYouTubeSearchList(cleanSearch, userLanguages[0] || 'Tamil');
 
-        // 2. Serverless search API route
-        const params = new URLSearchParams();
-        params.set('q', cleanSearch);
-        if (languageFilter !== 'All') params.set('language', languageFilter);
-        if (genreFilter !== 'All') params.set('genre', genreFilter);
-        if (versionType !== 'all') params.set('versionType', versionType);
+        const [hybridRes, clientResults] = await Promise.all([
+          hybridPromise.catch(() => null),
+          clientYtPromise.catch(() => []),
+        ]);
 
-        const serverPromise = apiFetch(`/api/music/search?${params.toString()}`);
+        if (!abortCtrl.signal.aborted) {
+          const combined: Track[] = [];
+          const seen = new Set<string>();
 
-        // Await client YouTube results first for instant display
-        const clientResults = await clientYtPromise;
-        if (!abortCtrl.signal.aborted && clientResults && clientResults.length > 0) {
-          setLiveApiResults(clientResults);
-        }
+          if (hybridRes && hybridRes.ok) {
+            const data = await hybridRes.json();
+            if (Array.isArray(data.results)) {
+              for (const r of data.results) {
+                if (!seen.has(r.id)) {
+                  seen.add(r.id);
+                  combined.push(r);
+                }
+              }
+            }
+          }
 
-        // Then blend server results if available
-        const serverRes = await serverPromise;
-        if (!abortCtrl.signal.aborted && serverRes.ok) {
-          const data = await serverRes.json();
-          const serverTracks: Track[] = data.tracks || [];
-          if (serverTracks.length > 0) {
-            setLiveApiResults((prev) => {
-              const seenIds = new Set(prev.map((p) => p.id));
-              const extras = serverTracks.filter((t) => !seenIds.has(t.id));
-              return [...prev, ...extras];
-            });
+          if (clientResults && clientResults.length > 0 && sourceMode !== 'engine_b') {
+            for (const c of clientResults) {
+              if (!seen.has(c.id)) {
+                seen.add(c.id);
+                combined.push(c);
+              }
+            }
+          }
+
+          if (combined.length > 0) {
+            setLiveApiResults(combined);
           }
         }
       } catch (err: any) {
         if (err.name !== 'AbortError') {
-          console.warn('Real-time search error:', err);
+          console.warn('Hybrid search error:', err);
         }
       } finally {
         if (!abortCtrl.signal.aborted) {
           setLoading(false);
         }
       }
-    }, 120); // Fast 120ms debounce for live typing responsiveness
+    }, 120);
 
     return () => {
       clearTimeout(timer);
       abortCtrl.abort();
     };
-  }, [query, languageFilter, genreFilter, versionType, userLanguages]);
+  }, [query, sourceMode, languageFilter, genreFilter, versionType, userLanguages]);
 
   const handleInstantPlay = async (targetQuery?: string) => {
     const text = (targetQuery || query).trim();
@@ -331,6 +372,79 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </button>
           </div>
         </form>
+
+        {/* Engine Source Selector (Hybrid Concurrency / Engine B / Engine A) */}
+        <div className="flex items-center space-x-2 pt-0.5 overflow-x-auto scrollbar-none">
+          <span className="text-[11px] text-zinc-500 font-mono uppercase mr-1">Source:</span>
+          <button
+            type="button"
+            onClick={() => setSourceMode('hybrid')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+              sourceMode === 'hybrid'
+                ? 'bg-white text-black border-white shadow-sm'
+                : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+            }`}
+          >
+            All (Hybrid Concurrency)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceMode('engine_b')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border flex items-center space-x-1.5 ${
+              sourceMode === 'engine_b'
+                ? 'bg-emerald-500 text-black border-emerald-400 shadow-sm'
+                : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Radio className="w-3 h-3 text-emerald-400" />
+            <span>Engine B (Direct Audio)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSourceMode('engine_a')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border flex items-center space-x-1.5 ${
+              sourceMode === 'engine_a'
+                ? 'bg-red-500 text-white border-red-400 shadow-sm'
+                : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Youtube className="w-3 h-3 text-red-500" />
+            <span>Engine A (YouTube)</span>
+          </button>
+        </div>
+
+        {/* Gemini NLU Query Understanding Banner */}
+        {nluIntent && (
+          <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-violet-950/40 border border-violet-500/30 text-xs text-violet-200">
+            <Sparkles className="w-3.5 h-3.5 text-violet-400 flex-shrink-0 animate-pulse" />
+            <span className="font-semibold text-white">Gemini Understood:</span>
+            {nluIntent.artist && (
+              <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/10 text-[11px]">
+                Artist: <strong className="text-white">{nluIntent.artist}</strong>
+              </span>
+            )}
+            {nluIntent.movie && (
+              <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/10 text-[11px]">
+                Film: <strong className="text-white">{nluIntent.movie}</strong>
+              </span>
+            )}
+            {nluIntent.mood && (
+              <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/10 text-[11px]">
+                Mood: <strong className="text-white">{nluIntent.mood}</strong>
+              </span>
+            )}
+            {nluIntent.year && (
+              <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/10 text-[11px]">
+                Year: <strong className="text-white">{nluIntent.year}</strong>
+              </span>
+            )}
+            {nluIntent.transliteration && (
+              <span className="px-2 py-0.5 rounded-md bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 text-[11px]">
+                Tamil: {nluIntent.transliteration}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* 1-TAP INSTANT STREAM LAUNCHER (When user is typing any custom song) */}
         {query.trim().length > 0 && (
