@@ -67,6 +67,7 @@ export const FullPlayerModal: React.FC = () => {
   const { isFavorite, toggleFavorite } = useLibrary();
   const { startDownload, isDownloaded, isDownloading, getDownloadItem } = useDownloads();
   const [activeTab, setActiveTab] = useState<'now_playing' | 'queue' | 'lyrics'>('now_playing');
+  const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
   if (!isExpanded || !currentTrack) return null;
 
@@ -91,8 +92,6 @@ export const FullPlayerModal: React.FC = () => {
     const s = Math.floor(sec % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
-
-  const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartRef.current = {
