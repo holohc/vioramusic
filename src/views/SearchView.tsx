@@ -41,8 +41,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
   initialQuery = '',
   userLanguages = ['Tamil', 'English', 'Hindi', 'Telugu'],
 }) => {
-  const { recentSearches, addRecentSearch, clearRecentSearches, mostPlayedLanguages, isFavorite, toggleFavorite } = useLibrary();
-  const { resolveAndPlay, isResolvingVideo, playTrack, addToQueue } = usePlayer();
+  const { recentSearches, addRecentSearch, clearRecentSearches, mostPlayedLanguages, mostPlayedTracks, isFavorite, toggleFavorite } = useLibrary();
+  const { resolveAndPlay, globalSearch, isResolvingVideo, playTrack, addToQueue } = usePlayer();
 
   const [query, setQuery] = useState(initialQuery);
   const [liveApiResults, setLiveApiResults] = useState<Track[]>([]);
@@ -82,28 +82,33 @@ export const SearchView: React.FC<SearchViewProps> = ({
     if (!clean) return [];
 
     const words = clean.split(/\s+/).filter(Boolean);
+    const playCountMap = new Map<string, number>();
+    for (const item of mostPlayedTracks) {
+      playCountMap.set(item.trackKey, item.count || 1);
+    }
 
     return VERIFIED_CATALOG.filter((track) => {
-      const title = track.title.toLowerCase();
-      const artist = track.artist.toLowerCase();
-      const album = (track.album || '').toLowerCase();
-      const language = (track.language || '').toLowerCase();
-      const genre = (track.genre || '').toLowerCase();
-      const lyrics = (track.lyrics || '').toLowerCase();
-      const combined = `${title} ${artist} ${album} ${language} ${genre} ${lyrics}`;
+      const tokens = `${track.title} ${track.artist} ${track.album || ''}`
+        .toLowerCase()
+        .split(/[\s,.-]+/)
+        .filter(Boolean);
 
-      // Every typed word should be present
-      return words.every((word) => combined.includes(word));
-    }).sort((a, b) => {
-      const aTitle = a.title.toLowerCase();
-      const bTitle = b.title.toLowerCase();
-      if (aTitle.startsWith(clean) && !bTitle.startsWith(clean)) return -1;
-      if (!aTitle.startsWith(clean) && bTitle.startsWith(clean)) return 1;
-      if (aTitle.includes(clean) && !bTitle.includes(clean)) return -1;
-      if (!aTitle.includes(clean) && bTitle.includes(clean)) return 1;
-      return 0;
-    });
-  }, [query]);
+      // Every typed word must prefix-match at least one token in title/artist/album
+      return words.every((word) => tokens.some((token) => token.startsWith(word)));
+    })
+      .sort((a, b) => {
+        const aPlays = playCountMap.get(a.id) || 0;
+        const bPlays = playCountMap.get(b.id) || 0;
+        if (bPlays !== aPlays) return bPlays - aPlays;
+
+        const aTitle = a.title.toLowerCase();
+        const bTitle = b.title.toLowerCase();
+        if (aTitle.startsWith(clean) && !bTitle.startsWith(clean)) return -1;
+        if (!aTitle.startsWith(clean) && bTitle.startsWith(clean)) return 1;
+        return 0;
+      })
+      .slice(0, 5);
+  }, [query, mostPlayedTracks]);
 
   // Combined real-time results (0ms local matches + live YouTube client/server matches)
   const displayedRelatedTracks = useMemo(() => {
@@ -130,14 +135,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
     const seen = new Set<string>();
     const merged: Track[] = [];
 
-    for (const t of instantLocalMatches) {
+    for (const t of liveApiResults) {
       if (!seen.has(t.id)) {
         seen.add(t.id);
         merged.push(t);
       }
     }
 
-    for (const t of liveApiResults) {
+    for (const t of instantLocalMatches) {
       if (!seen.has(t.id)) {
         seen.add(t.id);
         merged.push(t);
@@ -150,8 +155,30 @@ export const SearchView: React.FC<SearchViewProps> = ({
     } else if (sourceMode === 'engine_a') {
       filtered = filtered.filter((t) => t.provider === 'youtube');
     }
+
+    const qLower = query.trim().toLowerCase();
+    const prefLangs = new Set(userLanguages.map((l) => l.toLowerCase()));
+
+    filtered.sort((a, b) => {
+      const scoreTrack = (t: Track) => {
+        let s = 0;
+        const title = (t.title || '').toLowerCase();
+        const artist = (t.artist || '').toLowerCase();
+        const album = (t.album || t.movie || '').toLowerCase();
+        if (title === qLower) s += 100;
+        else if (title.startsWith(qLower)) s += 60;
+        else if (title.includes(qLower)) s += 35;
+        if (artist.includes(qLower)) s += 25;
+        if (album.includes(qLower)) s += 15;
+        if (t.language && prefLangs.has(t.language.toLowerCase())) s += 15;
+        if (t.provider === 'engine_b' || t.provider === 'licensed_audio') s += 10;
+        return s;
+      };
+      return scoreTrack(b) - scoreTrack(a);
+    });
+
     return filtered;
-  }, [query, instantLocalMatches, liveApiResults, activeBrowseTab, languageFilter, genreFilter, versionType, sourceMode]);
+  }, [query, instantLocalMatches, liveApiResults, activeBrowseTab, languageFilter, genreFilter, versionType, sourceMode, userLanguages]);
 
   // Run fast background live hybrid search (Engine B + Engine A + Gemini NLU)
   useEffect(() => {
@@ -196,12 +223,14 @@ export const SearchView: React.FC<SearchViewProps> = ({
           `/api/music/hybrid-search?q=${encodeURIComponent(cleanSearch)}&mode=${sourceMode}`
         );
 
-        // Client-side fallback promise
+        // Client-side & Global YouTube Data API search promise
         const clientYtPromise = directClientYouTubeSearchList(cleanSearch, userLanguages[0] || 'Tamil');
+        const globalYtPromise = globalSearch(cleanSearch, userLanguages[0] || 'Tamil');
 
-        const [hybridRes, clientResults] = await Promise.all([
+        const [hybridRes, clientResults, globalResults] = await Promise.all([
           hybridPromise.catch(() => null),
           clientYtPromise.catch(() => []),
+          globalYtPromise.catch(() => []),
         ]);
 
         if (!abortCtrl.signal.aborted) {
@@ -216,6 +245,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   seen.add(r.id);
                   combined.push(r);
                 }
+              }
+            }
+          }
+
+          if (globalResults && globalResults.length > 0 && sourceMode !== 'engine_b') {
+            for (const g of globalResults) {
+              if (!seen.has(g.id)) {
+                seen.add(g.id);
+                combined.push(g);
               }
             }
           }

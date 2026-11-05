@@ -64,6 +64,7 @@ interface PlayerContextType {
   setVideoContainerState: (state: 'closed' | 'minimized' | 'theater' | 'fullscreen') => void;
   isResolvingVideo: boolean;
   resolveAndPlay: (queryOrUrl: string, language?: string) => Promise<Track | null>;
+  globalSearch: (query: string, language?: string) => Promise<Track[]>;
   startSleepTimer: (minutes: number, fadeVolume?: boolean) => void;
   cancelSleepTimer: () => void;
   pauseSleepTimer: () => void;
@@ -1376,8 +1377,56 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     regenerateRadio();
   };
 
+  const globalSearch = async (query: string, language = 'Tamil'): Promise<Track[]> => {
+    const clean = query.trim();
+    if (!clean) return [];
+    try {
+      const res = await apiFetch(
+        `/api/youtube/search?q=${encodeURIComponent(clean)}&language=${encodeURIComponent(language)}&maxResults=10`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.items)) {
+          return data.items.map((v: any) => ({
+            id: `yt-${v.videoId}`,
+            title: v.title,
+            artist: v.channelTitle || 'YouTube',
+            coverUrl: v.thumbnailUrl || 'https://images.unsplash.com/photo-1614613535768-52799979ce3c?w=400&q=80',
+            duration: 240,
+            provider: 'youtube' as const,
+            providerId: v.videoId,
+            language,
+            genre: 'Pop',
+            moods: ['Energetic'],
+          }));
+        }
+      }
+    } catch {}
+    return [];
+  };
+
+  // SmartAutoplayController: proactively maintain a 5+ track AI Radio buffer
+  useEffect(() => {
+    if (currentTrack && radioBuffer.length < 3 && !isDiscoveringRadio) {
+      regenerateRadio();
+    }
+  }, [currentTrack?.id]);
+
   const playNext = () => {
     if (queue.length === 0) {
+      if (radioBuffer.length > 0) {
+        const [nextRec, ...restBuffer] = radioBuffer;
+        setRadioBuffer(restBuffer);
+        setCurrentRadioReason(nextRec.reason);
+        const nextQueue = [nextRec.track];
+        setQueue(nextQueue);
+        setQueueIndex(0);
+        playTrack(nextRec.track, nextQueue);
+        if (restBuffer.length < 4) {
+          regenerateRadio();
+        }
+        return;
+      }
       autoFetchAndPlayNextRecommendation();
       return;
     }
@@ -1468,7 +1517,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const addToQueue = (track: Track) => {
-    setQueue((prev) => [...prev, track]);
+    setQueue((prev) => {
+      if (prev.length === 0) return [track];
+      const insertAt = Math.min(prev.length, Math.max(0, queueIndex + 1));
+      return [...prev.slice(0, insertAt), track, ...prev.slice(insertAt)];
+    });
   };
 
   const removeFromQueue = (index: number) => {
@@ -1764,6 +1817,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setVideoContainerState,
         isResolvingVideo,
         resolveAndPlay,
+        globalSearch,
         sleepTimer,
         playTrack,
         togglePlayPause,

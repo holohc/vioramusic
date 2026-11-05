@@ -156,8 +156,8 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
               e.stopPropagation();
               setShowMenu(!showMenu);
             }}
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity"
-            title="Track options"
+            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity min-h-[44px] min-w-[44px] flex items-center justify-center"
+            title="Track options (Play Next, Queue, Playlist)"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>

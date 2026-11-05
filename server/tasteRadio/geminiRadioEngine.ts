@@ -5,8 +5,11 @@ import { findTopEmbeddableYouTubeVideo } from '../youtubeSearch';
 import { PredictiveNextTrackEngine } from './predictiveRanker';
 
 let aiClient: GoogleGenAI | null = null;
+let geminiCooldownUntil = 0;
+
 function getAiClient(): GoogleGenAI | null {
   if (!process.env.GEMINI_API_KEY) return null;
+  if (Date.now() < geminiCooldownUntil) return null;
   if (!aiClient) {
     aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   }
@@ -44,7 +47,7 @@ Familiarity vs Discovery: ${Math.round((params.familiarityRatio ?? 0.65) * 100)}
 Return JSON array of { "title": string, "artist": string, "language": string }.`;
 
         const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.8-flash',
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -97,8 +100,13 @@ Return JSON array of { "title": string, "artist": string, "language": string }.`
             }
           }
         }
-      } catch (err) {
-        console.warn('[Viora AI Radio] Gemini fallback to fast ranker:', err instanceof Error ? err.message : err);
+      } catch (err: any) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+          geminiCooldownUntil = Date.now() + 15 * 60 * 1000;
+        } else {
+          console.warn('[Viora AI Radio] Gemini fallback to fast ranker:', msg);
+        }
       }
     }
 
