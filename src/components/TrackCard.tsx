@@ -28,7 +28,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
   return (
     <div
       onClick={handlePlay}
-      className={`group relative flex flex-col p-3 rounded-2xl transition-all duration-200 cursor-pointer border gpu-accelerated ${
+      className={`group relative flex flex-col p-3 rounded-2xl transition-all duration-200 cursor-pointer border gpu-accelerated fast-list-item ${
         isCurrent
           ? 'bg-white/10 border-white/30 shadow-xl'
           : 'bg-[#0a0a0c]/80 hover:bg-white/[0.06] border-white/10 hover:border-white/25 hover:shadow-xl'

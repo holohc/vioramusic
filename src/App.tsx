@@ -122,7 +122,7 @@ function AppContent() {
         />
 
         {/* View Router */}
-        <main className="flex-1 p-4 sm:p-8 pb-44 sm:pb-36 lg:pb-28 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-8 pb-44 sm:pb-36 lg:pb-28 max-w-7xl w-full mx-auto fast-list-item">
           {currentView === 'home' && (
             <HomeView
               onNavigate={(view) => setCurrentView(view)}

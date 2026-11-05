@@ -280,7 +280,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           setLoading(false);
         }
       }
-    }, 120);
+    }, 50);
 
     return () => {
       clearTimeout(timer);

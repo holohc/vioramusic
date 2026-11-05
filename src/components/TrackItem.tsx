@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Track } from '../types';
 import { usePlayer } from '../context/PlayerContext';
 import { useLibrary } from '../context/LibraryContext';
-import { Play, Pause, Heart, MoreHorizontal, Plus, Radio, Disc3, Check, Zap } from 'lucide-react';
+import { useDownloads } from '../context/DownloadContext';
+import { Play, Pause, Heart, MoreHorizontal, Plus, Radio, Disc3, Check, Zap, Download, CheckCircle2, Loader2 } from 'lucide-react';
 
 interface TrackItemProps {
   track: Track;
@@ -11,8 +12,9 @@ interface TrackItemProps {
 }
 
 export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistContext }) => {
-  const { currentTrack, isPlaying, playTrack, togglePlayPause, addToQueue } = usePlayer();
+  const { currentTrack, isPlaying, playTrack, togglePlayPause, addToQueue, audioQuality } = usePlayer();
   const { isFavorite, toggleFavorite, playlists, addTrackToPlaylist } = useLibrary();
+  const { startDownload, isDownloaded, isDownloading } = useDownloads();
   const [showMenu, setShowMenu] = useState(false);
   const [addedNotice, setAddedNotice] = useState(false);
 
@@ -135,6 +137,31 @@ export const TrackItem: React.FC<TrackItemProps> = ({ track, index, playlistCont
 
       {/* Right: Actions, Version & Duration */}
       <div className="flex items-center space-x-2.5 flex-shrink-0 text-xs text-zinc-400">
+        {(track.provider === 'engine_b' || track.provider === 'licensed_audio' || track.audioUrl) && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!isDownloaded(track.id) && !isDownloading(track.id)) {
+                startDownload(track, audioQuality || '128k');
+              }
+            }}
+            className={`p-2 rounded-lg transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center ${
+              isDownloaded(track.id)
+                ? 'text-emerald-400'
+                : 'text-zinc-400 hover:text-white hover:bg-white/10 opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+            }`}
+            title={isDownloaded(track.id) ? 'Saved in Offline Library' : 'Download to Offline Library'}
+          >
+            {isDownloading(track.id) ? (
+              <Loader2 className="w-4 h-4 animate-spin text-violet-400" />
+            ) : isDownloaded(track.id) ? (
+              <CheckCircle2 className="w-4 h-4" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+          </button>
+        )}
+
         <button
           onClick={handleFavoriteClick}
           className={`p-1.5 rounded-lg transition-colors ${
