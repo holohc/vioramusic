@@ -55,7 +55,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentView, o
     <nav
       ref={navRef}
       aria-label="Mobile Navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#050507]/95 backdrop-blur-2xl border-t border-white/10 px-2 pt-2 pb-safe select-none"
+      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#050507]/95 backdrop-blur-2xl border-t border-white/10 px-2 pt-2 pb-safe select-none will-change-transform gpu-accelerated"
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}
     >
       <div className="flex items-center justify-around max-w-lg mx-auto">

@@ -181,7 +181,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
 
       {/* Main Transparent Black & White Navbar */}
-      <header className="w-full h-16 bg-black/90 backdrop-blur-2xl border-b border-white/10 flex items-center justify-between px-3 sm:px-5 gap-2">
+      <header className="w-full h-16 bg-black/90 backdrop-blur-2xl border-b border-white/10 flex items-center justify-between px-3 sm:px-5 gap-2 will-change-transform gpu-accelerated">
         {/* Left: Mobile Menu & Brand Pill */}
         <div className="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
           <button
