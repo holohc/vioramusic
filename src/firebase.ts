@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type AuthError } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, type AuthError } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -126,9 +126,14 @@ export async function loginWithGoogle(): Promise<AuthResult> {
     }
 
     if (code === 'auth/popup-blocked') {
-      const msg = 'The Google Sign-In popup was blocked by your browser. Please allow popups for this site, or explore as Guest.';
-      console.warn('[Viora Auth]', msg);
-      return { user: null, error: msg, code };
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return { user: null, error: null };
+      } catch {
+        const msg = 'The Google Sign-In popup was blocked by your browser. Please allow popups for this site, or explore as Guest.';
+        console.warn('[Viora Auth]', msg);
+        return { user: null, error: msg, code };
+      }
     }
 
     const genericMsg = authError.message || 'Authentication encountered an error. Please try again or continue as Guest.';

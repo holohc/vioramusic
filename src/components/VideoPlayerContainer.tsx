@@ -213,7 +213,7 @@ export const VideoPlayerContainer: React.FC = () => {
 
   // Transparent Black and White Minimalist Container Classes
   const containerClasses = isClosed
-    ? 'pointer-events-none opacity-0 invisible fixed -left-[9999px] -top-[9999px] w-1 h-1 overflow-hidden'
+    ? 'pointer-events-none opacity-0 fixed bottom-0 right-0 w-48 h-32 -z-10 overflow-hidden'
     : videoContainerState === 'fullscreen'
     ? 'fixed inset-0 z-50 bg-black flex flex-col'
     : videoContainerState === 'theater'
@@ -292,13 +292,10 @@ export const VideoPlayerContainer: React.FC = () => {
 
           <button
             onClick={() => {
-              if (isYouTubeTrack && isPlaying) {
-                togglePlayPause();
-              }
               setVideoContainerState('closed');
             }}
             className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
-            title={isYouTubeTrack ? 'Close and pause video' : 'Close video player'}
+            title="Close video player"
           >
             <X className="w-3.5 h-3.5" />
           </button>

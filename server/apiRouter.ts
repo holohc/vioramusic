@@ -16,6 +16,8 @@ import { massTamilanConnector } from './engineB/connector';
 import { handleEngineBStream, handleEngineBDownload } from './engineB/streamProxy';
 import { engineBCache } from './engineB/cacheManager';
 import { VioraMusicResult } from '../src/types';
+import { TasteProfileEngine } from './tasteRadio/tasteProfileEngine';
+import { GeminiRecommendationEngine } from './tasteRadio/geminiRadioEngine';
 
 export const apiRouter = Router();
 
@@ -590,3 +592,98 @@ apiRouter.get('/music/collection', (req: Request, res: Response) => {
 
   res.json({ tracks });
 });
+
+// ============================================================================
+// VIORA AI TASTE RADIO ENGINE ROUTES
+// ============================================================================
+
+apiRouter.post('/radio/taste-profile', (req: Request, res: Response) => {
+  try {
+    const { signals = [], existingProfile } = req.body || {};
+    const profile = TasteProfileEngine.buildProfile(signals, existingProfile);
+    res.json({ profile });
+  } catch (error: any) {
+    console.error('Taste profile error:', error);
+    res.status(500).json({ error: 'Failed to compute taste profile' });
+  }
+});
+
+apiRouter.post('/radio/next', async (req: Request, res: Response) => {
+  try {
+    const {
+      mode = 'personal',
+      currentTrack = null,
+      recentTrackIds = [],
+      recentLanguages = [],
+      tasteProfile,
+      familiarityRatio = 0.65,
+      excludedArtists = [],
+      excludedGenres = [],
+      count = 6,
+    } = req.body || {};
+
+    const effectiveProfile =
+      tasteProfile ||
+      TasteProfileEngine.buildProfile(
+        currentTrack ? [{ track: currentTrack, playCount: 1 }] : []
+      );
+
+    const recommendations = await GeminiRecommendationEngine.generateNextTracks({
+      mode,
+      currentTrack,
+      recentTrackIds,
+      recentLanguages,
+      tasteProfile: effectiveProfile,
+      familiarityRatio,
+      excludedArtists,
+      excludedGenres,
+      count,
+    });
+
+    res.json({
+      recommendations,
+      tasteProfile: effectiveProfile,
+    });
+  } catch (error: any) {
+    console.error('Radio next error:', error);
+    res.status(500).json({ error: 'Failed to generate radio recommendations' });
+  }
+});
+
+apiRouter.post('/radio/recover', async (req: Request, res: Response) => {
+  try {
+    const { failedTrack, recentTrackIds = [], tasteProfile } = req.body || {};
+    const effectiveProfile =
+      tasteProfile ||
+      TasteProfileEngine.buildProfile(
+        failedTrack ? [{ track: failedTrack, playCount: 1 }] : []
+      );
+
+    const excludeIds = [...recentTrackIds];
+    if (failedTrack?.id) excludeIds.push(failedTrack.id);
+
+    const recommendations = await GeminiRecommendationEngine.generateNextTracks({
+      mode: 'similar',
+      currentTrack: failedTrack,
+      recentTrackIds: excludeIds,
+      recentLanguages: failedTrack?.language ? [failedTrack.language] : [],
+      tasteProfile: effectiveProfile,
+      familiarityRatio: 0.75,
+      count: 3,
+    });
+
+    res.json({
+      replacement: recommendations[0] || null,
+      backups: recommendations.slice(1),
+    });
+  } catch (error: any) {
+    console.error('Radio recover error:', error);
+    res.status(500).json({ error: 'Failed to recover playback' });
+  }
+});
+
+apiRouter.post('/radio/feedback', (req: Request, res: Response) => {
+  const { trackId, feedback } = req.body || {};
+  res.json({ ok: true, trackId, feedback, timestamp: new Date().toISOString() });
+});
+

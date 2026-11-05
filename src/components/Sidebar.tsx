@@ -37,6 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentView, onNavigate, isOpe
   const navItems: Array<{ id: ViewType; label: string; icon: React.FC<{ className?: string }>; badge?: string }> = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'search', label: 'Search', icon: Search },
+    { id: 'radio', label: 'AI Radio', icon: Radio, badge: 'LIVE' },
     { id: 'viora', label: 'Ask Viora', icon: Sparkles, badge: 'AI' },
     { id: 'discover', label: 'Discover', icon: Compass },
     { id: 'moods', label: 'Moods', icon: Smile },

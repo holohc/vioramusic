@@ -1,6 +1,6 @@
 import { apiFetch } from "../utils/apiClient";
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Track } from '../types';
+import { Track, ListenerTasteProfile, RadioMode, RadioRecommendation, PlaybackFeedback } from '../types';
 import { useLibrary } from './LibraryContext';
 import { updateMediaSession, showTrackNotification, requestNotificationPermission } from '../utils/mediaNotifications';
 import { matchCatalogInstantly, extractDirectYouTubeVideoId, directClientYouTubeSearch } from '../utils/directApiFallback';
@@ -75,6 +75,17 @@ interface PlayerContextType {
   activeMoodPattern: string;
   playbackError: string | null;
   clearPlaybackError: () => void;
+  radioMode: RadioMode;
+  setRadioMode: (mode: RadioMode) => void;
+  radioBuffer: RadioRecommendation[];
+  isDiscoveringRadio: boolean;
+  currentRadioReason: string | null;
+  tasteProfile: ListenerTasteProfile | null;
+  familiarityRatio: number;
+  setFamiliarityRatio: (ratio: number) => void;
+  sendRadioFeedback: (track: Track, feedback: PlaybackFeedback) => Promise<void>;
+  regenerateRadio: (overrideMode?: RadioMode) => Promise<void>;
+  resetTasteProfile: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -88,6 +99,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
+  const [radioMode, setRadioModeState] = useState<RadioMode>('personal');
+  const [radioBuffer, setRadioBuffer] = useState<RadioRecommendation[]>([]);
+  const [isDiscoveringRadio, setIsDiscoveringRadio] = useState(false);
+  const [currentRadioReason, setCurrentRadioReason] = useState<string | null>(null);
+  const [tasteProfile, setTasteProfile] = useState<ListenerTasteProfile | null>(null);
+  const [familiarityRatio, setFamiliarityRatio] = useState<number>(0.65);
   const [shuffleMode, setShuffleModeState] = useState<'off' | 'standard' | 'smart'>(() => {
     try {
       const saved = localStorage.getItem('viora_shuffle_mode');
@@ -1288,6 +1305,77 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playTrack(smartOrderedTracks[0], smartOrderedTracks);
   };
 
+  const regenerateRadio = async (overrideMode?: RadioMode) => {
+    if (isDiscoveringRadio) return;
+    setIsDiscoveringRadio(true);
+    try {
+      const recentIds = playEvents.slice(0, 20).map((e) => e.id);
+      const recentLangs = currentTrack?.language ? [currentTrack.language] : ['Tamil'];
+
+      const res = await apiFetch('/api/radio/next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: overrideMode || radioMode,
+          currentTrack,
+          recentTrackIds: recentIds,
+          recentLanguages: recentLangs,
+          tasteProfile,
+          familiarityRatio,
+          count: 6,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.recommendations)) {
+          setRadioBuffer(data.recommendations);
+        }
+        if (data.tasteProfile) {
+          setTasteProfile(data.tasteProfile);
+        }
+      }
+    } catch (err) {
+      console.warn('[Viora AI Radio] Buffer refresh warning:', err);
+    } finally {
+      setIsDiscoveringRadio(false);
+    }
+  };
+
+  const sendRadioFeedback = async (track: Track, feedback: PlaybackFeedback) => {
+    try {
+      await apiFetch('/api/radio/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackId: track.id, feedback }),
+      });
+
+      if (feedback === 'dislike') {
+        setRadioBuffer((prev) => prev.filter((r) => r.track.id !== track.id));
+        setTasteProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                disliked_track_ids: [...(prev.disliked_track_ids || []), track.id],
+              }
+            : prev
+        );
+        if (currentTrack?.id === track.id) {
+          playNext();
+        }
+      } else if (feedback === 'like') {
+        regenerateRadio();
+      }
+    } catch {}
+  };
+
+  const resetTasteProfile = () => {
+    setTasteProfile(null);
+    setRadioBuffer([]);
+    setCurrentRadioReason(null);
+    regenerateRadio();
+  };
+
   const playNext = () => {
     if (queue.length === 0) {
       autoFetchAndPlayNextRecommendation();
@@ -1314,21 +1402,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (repeatMode === 'all') {
         nextIdx = 0;
       } else {
-        // Continuous auto-queue: dynamically create next songs so playback NEVER stops
-        const currentQIds = new Set(queue.map((q) => q.id));
-        const candidates = VERIFIED_CATALOG.filter((t) => !currentQIds.has(t.id));
-        const additions = (candidates.length > 0 ? candidates : VERIFIED_CATALOG).slice(0, 4);
-        if (additions.length > 0) {
-          const updatedQueue = [...queue, ...additions];
-          setQueue(updatedQueue);
-          nextIdx = queue.length; // first newly added song
-          setQueueIndex(nextIdx);
-          playTrack(additions[0], updatedQueue);
-          return;
-        } else {
-          autoFetchAndPlayNextRecommendation();
+        // AI Taste Radio Smart Autoplay: play from buffered AI recommendations
+        if (radioBuffer.length > 0) {
+          const [nextRec, ...restBuffer] = radioBuffer;
+          setRadioBuffer(restBuffer);
+          setCurrentRadioReason(nextRec.reason);
+          playTrack(nextRec.track);
+          if (restBuffer.length < 4) {
+            regenerateRadio();
+          }
           return;
         }
+        autoFetchAndPlayNextRecommendation();
+        return;
       }
     }
 
@@ -1707,6 +1793,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         clearPlaybackError,
         audioQuality,
         setAudioQuality,
+        radioMode,
+        setRadioMode: (mode: RadioMode) => {
+          setRadioModeState(mode);
+          regenerateRadio(mode);
+        },
+        radioBuffer,
+        isDiscoveringRadio,
+        currentRadioReason,
+        tasteProfile,
+        familiarityRatio,
+        setFamiliarityRatio,
+        sendRadioFeedback,
+        regenerateRadio,
+        resetTasteProfile,
       }}
     >
       {children}

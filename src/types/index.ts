@@ -164,6 +164,7 @@ export interface RecentSearchItem {
 export type ViewType =
   | 'home'
   | 'search'
+  | 'radio'
   | 'viora'
   | 'discover'
   | 'moods'
@@ -174,3 +175,51 @@ export type ViewType =
   | 'favorites'
   | 'sleep_timer'
   | 'settings';
+
+export type RadioMode =
+  | 'personal'
+  | 'tamil'
+  | 'regional'
+  | 'favorite_artists'
+  | 'mood'
+  | 'similar'
+  | 'hidden_gems'
+  | 'multilingual'
+  | 'trending'
+  | 'artist_journey'
+  | 'new_discoveries';
+
+export type PlaybackFeedback = 'like' | 'dislike' | 'skip' | 'complete' | 'replay';
+
+export interface ListenerTasteProfile {
+  primary_languages: string[];
+  secondary_languages: string[];
+  preferred_genres: string[];
+  preferred_moods: string[];
+  artist_affinity: { artist: string; score: number }[];
+  discovery_preference: number; // 0.0 to 1.0
+  familiarity_preference: number; // 0.0 to 1.0
+  disliked_track_ids?: string[];
+  skipped_artists?: string[];
+  updatedAt?: string;
+}
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  mode: RadioMode;
+  familiarityRatio: number; // 0.0 to 1.0
+  preferredLanguages: string[];
+  excludedArtists: string[];
+  excludedGenres: string[];
+  createdAt: string;
+}
+
+export interface RadioRecommendation {
+  track: Track;
+  reason: string;
+  score: number;
+  language: string;
+  isDiscovery: boolean;
+}
+

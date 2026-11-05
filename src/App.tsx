@@ -18,6 +18,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 // Views
 import { HomeView } from './views/HomeView';
 import { SearchView } from './views/SearchView';
+import { AiRadioView } from './views/AiRadioView';
 import { VioraChatView } from './views/VioraChatView';
 import { DiscoverView } from './views/DiscoverView';
 import { MoodsView } from './views/MoodsView';
@@ -94,7 +95,7 @@ function AppContent() {
   };
 
   return (
-    <div className={`min-h-screen ${theme === 'dark' ? 'bg-[#050507] text-[#f4f4f5]' : 'bg-zinc-50 text-zinc-900'} font-sans flex flex-col selection:bg-white selection:text-black`}>
+    <div className={`min-h-[100dvh] ${theme === 'dark' ? 'bg-[#050507] text-[#f4f4f5]' : 'bg-zinc-50 text-zinc-900'} font-sans flex flex-col selection:bg-white selection:text-black`}>
       {/* Offline Status Network Fallback Indicator */}
       <OfflineIndicator />
 
@@ -110,7 +111,7 @@ function AppContent() {
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-[100dvh]">
         {/* Advanced Navbar */}
         <Navbar
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
@@ -138,6 +139,8 @@ function AppContent() {
               userLanguages={userLanguages}
             />
           )}
+
+          {currentView === 'radio' && <AiRadioView />}
 
           {currentView === 'viora' && (
             <VioraChatView

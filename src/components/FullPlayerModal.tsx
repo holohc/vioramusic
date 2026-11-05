@@ -69,7 +69,7 @@ export const FullPlayerModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'now_playing' | 'queue' | 'lyrics'>('now_playing');
   const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
-  if (!isExpanded || !currentTrack) return null;
+  if (!currentTrack) return null;
 
   const isFav = isFavorite(currentTrack.id.replace(/[^a-zA-Z0-9_-]/g, '_'));
 
@@ -133,7 +133,11 @@ export const FullPlayerModal: React.FC = () => {
         paddingTop: 'max(env(safe-area-inset-top, 0px), 16px)',
         paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 16px)',
       }}
-      className="fixed inset-0 z-50 bg-[#07080c]/95 backdrop-blur-2xl flex flex-col justify-between p-4 sm:p-10 animate-in fade-in slide-in-from-bottom-6 duration-300 overflow-y-auto"
+      className={`fixed inset-0 z-50 bg-[#07080c]/95 backdrop-blur-2xl flex flex-col justify-between p-4 sm:p-10 transition-all duration-200 overflow-y-auto gpu-accelerated ${
+        isExpanded
+          ? 'opacity-100 pointer-events-auto visible translate-y-0'
+          : 'opacity-0 pointer-events-none invisible translate-y-4'
+      }`}
     >
       {/* Mobile Swipe Down Indicator Bar */}
       <div
