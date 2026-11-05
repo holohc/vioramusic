@@ -87,6 +87,8 @@ interface PlayerContextType {
   sendRadioFeedback: (track: Track, feedback: PlaybackFeedback) => Promise<void>;
   regenerateRadio: (overrideMode?: RadioMode) => Promise<void>;
   resetTasteProfile: () => void;
+  isRadioActive: boolean;
+  setIsRadioActive: (active: boolean) => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -96,6 +98,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isRadioActive, setIsRadioActiveState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('viora_radio_active');
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+  const setIsRadioActive = (active: boolean) => {
+    setIsRadioActiveState(active);
+    try {
+      localStorage.setItem('viora_radio_active', String(active));
+    } catch {}
+  };
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.85);
@@ -1407,10 +1423,55 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // SmartAutoplayController: proactively maintain a 5+ track AI Radio buffer
   useEffect(() => {
-    if (currentTrack && radioBuffer.length < 3 && !isDiscoveringRadio) {
+    if (isRadioActive && currentTrack && radioBuffer.length < 3 && !isDiscoveringRadio) {
       regenerateRadio();
     }
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, isRadioActive]);
+
+  // Re-bind audio.play() on window focus / visibilitychange to prevent browser-enforced media suspension
+  useEffect(() => {
+    const handleFocusResume = () => {
+      if (isPlayingRef.current && audioElementRef.current && audioElementRef.current.paused && audioElementRef.current.src) {
+        audioElementRef.current.play().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', handleFocusResume);
+    document.addEventListener('visibilitychange', handleFocusResume);
+    return () => {
+      window.removeEventListener('focus', handleFocusResume);
+      document.removeEventListener('visibilitychange', handleFocusResume);
+    };
+  }, []);
+
+  // Wake Lock controller: keep device/browser audio session active while playing
+  useEffect(() => {
+    let wakeLock: any = null;
+    const requestWakeLock = async () => {
+      try {
+        if (isPlaying && 'wakeLock' in navigator && (navigator as any).wakeLock) {
+          wakeLock = await (navigator as any).wakeLock.request('screen');
+        }
+      } catch {}
+    };
+
+    if (isPlaying) {
+      requestWakeLock();
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && isPlaying) {
+        requestWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (wakeLock && typeof wakeLock.release === 'function') {
+        wakeLock.release().catch(() => {});
+      }
+    };
+  }, [isPlaying]);
 
   const playNext = () => {
     if (queue.length === 0) {
@@ -1861,6 +1922,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         sendRadioFeedback,
         regenerateRadio,
         resetTasteProfile,
+        isRadioActive,
+        setIsRadioActive,
       }}
     >
       {children}

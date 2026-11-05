@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ViewType } from '../types';
-import { Home, Search, Sparkles, Library, Compass } from 'lucide-react';
+import { Home, Search, Radio, Sparkles, Library } from 'lucide-react';
 
 interface MobileBottomNavProps {
   currentView: ViewType;
@@ -8,6 +8,20 @@ interface MobileBottomNavProps {
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentView, onNavigate }) => {
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const preventScroll = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+    el.addEventListener('touchmove', preventScroll, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', preventScroll);
+    };
+  }, []);
+
   const navItems = [
     {
       id: 'home' as ViewType,
@@ -20,27 +34,28 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentView, o
       icon: Search,
     },
     {
+      id: 'radio' as ViewType,
+      label: 'AI Radio',
+      icon: Radio,
+      highlight: true,
+    },
+    {
       id: 'viora' as ViewType,
       label: 'Ask Viora',
       icon: Sparkles,
-      highlight: true,
     },
     {
       id: 'library' as ViewType,
       label: 'Library',
       icon: Library,
     },
-    {
-      id: 'moods' as ViewType,
-      label: 'Moods',
-      icon: Compass,
-    },
   ];
 
   return (
     <nav
+      ref={navRef}
       aria-label="Mobile Navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#050507]/95 backdrop-blur-2xl border-t border-white/10 px-2 pt-2 pb-safe"
+      className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-[#050507]/95 backdrop-blur-2xl border-t border-white/10 px-2 pt-2 pb-safe select-none"
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 8px)' }}
     >
       <div className="flex items-center justify-around max-w-lg mx-auto">
@@ -58,7 +73,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ currentView, o
             <button
               key={item.id}
               onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all relative ${
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                onNavigate(item.id);
+              }}
+              className={`flex flex-col items-center justify-center flex-1 py-1 px-1 transition-all relative min-h-[44px] ${
                 isActive
                   ? 'text-white'
                   : 'text-zinc-500 hover:text-zinc-300'

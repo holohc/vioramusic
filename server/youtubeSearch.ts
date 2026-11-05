@@ -68,7 +68,7 @@ export function getYouTubeApiKey(): string {
     process.env.YOUTUBE_API_KEY ||
     process.env.GCP_API_KEY ||
     process.env.GOOGLE_API_KEY ||
-    'AIzaSyDAFbYoIarvA5pdAuuWAhiw25nhWce6ZAs'
+    'AIzaSyArY-L78rJPTrzsNVGH78pnLz5otKHXJYY'
   ).trim();
 }
 
