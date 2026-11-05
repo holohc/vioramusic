@@ -1423,14 +1423,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // SmartAutoplayController: proactively maintain a 5+ track AI Radio buffer
   useEffect(() => {
-    if (isRadioActive && currentTrack && radioBuffer.length < 3 && !isDiscoveringRadio) {
+    if (isRadioActive && currentTrack && radioBuffer.length < 5 && !isDiscoveringRadio) {
       regenerateRadio();
     }
-  }, [currentTrack?.id, isRadioActive]);
+  }, [currentTrack?.id, isRadioActive, radioBuffer.length]);
 
-  // Re-bind audio.play() on window focus / visibilitychange to prevent browser-enforced media suspension
+  // BackgroundPlaybackManager: proactively manage MediaSession state & resume audio on visibilitychange
   useEffect(() => {
     const handleFocusResume = () => {
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = isPlayingRef.current ? 'playing' : 'paused';
+      }
       if (isPlayingRef.current && audioElementRef.current && audioElementRef.current.paused && audioElementRef.current.src) {
         audioElementRef.current.play().catch(() => {});
       }
@@ -1483,7 +1486,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setQueue(nextQueue);
         setQueueIndex(0);
         playTrack(nextRec.track, nextQueue);
-        if (restBuffer.length < 4) {
+        if (restBuffer.length < 5) {
           regenerateRadio();
         }
         return;

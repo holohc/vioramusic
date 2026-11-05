@@ -18,6 +18,7 @@ import { engineBCache } from './engineB/cacheManager';
 import { VioraMusicResult } from '../src/types';
 import { TasteProfileEngine } from './tasteRadio/tasteProfileEngine';
 import { GeminiRecommendationEngine } from './tasteRadio/geminiRadioEngine';
+import { SoundCloudConnector } from './engineB/soundcloudConnector';
 
 export const apiRouter = Router();
 
@@ -686,4 +687,34 @@ apiRouter.post('/radio/feedback', (req: Request, res: Response) => {
   const { trackId, feedback } = req.body || {};
   res.json({ ok: true, trackId, feedback, timestamp: new Date().toISOString() });
 });
+
+// ============================================================================
+// SOUNDCLOUD DISCOVER & SEARCH ROUTES (ENGINE B)
+// ============================================================================
+
+apiRouter.get('/soundcloud/discover', async (_req: Request, res: Response) => {
+  try {
+    const tracks = await SoundCloudConnector.getDiscoverTracks();
+    res.json({ tracks });
+  } catch (error: any) {
+    console.error('SoundCloud discover error:', error);
+    res.status(500).json({ error: 'Failed to load SoundCloud Discover' });
+  }
+});
+
+apiRouter.get('/soundcloud/search', async (req: Request, res: Response) => {
+  try {
+    const q = ((req.query.q as string) || '').trim();
+    if (!q) {
+      res.json({ tracks: [] });
+      return;
+    }
+    const tracks = await SoundCloudConnector.searchTracks(q, 8);
+    res.json({ tracks });
+  } catch (error: any) {
+    console.error('SoundCloud search error:', error);
+    res.status(500).json({ error: 'Failed to search SoundCloud' });
+  }
+});
+
 

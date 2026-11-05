@@ -89,4 +89,51 @@ export class SoundCloudConnector {
       return [];
     }
   }
+
+  static async getDiscoverTracks(): Promise<Track[]> {
+    // 1. Try authenticated SoundCloud API trending/discover query first
+    const apiTracks = await this.searchTracks('trending electronic indie', 8);
+    if (apiTracks.length > 0) return apiTracks;
+
+    // 2. Fallback to SoundCloud public oEmbed resolver for real playable Discover tracks
+    const discoverUrls = [
+      'https://soundcloud.com/nocopyrightsounds/elektronomia-sky-high-ncs-release',
+      'https://soundcloud.com/nocopyrightsounds/alan-walker-fade-ncs-release',
+      'https://soundcloud.com/nocopyrightsounds/deaf-kev-invincible-ncs-release',
+      'https://soundcloud.com/nocopyrightsounds/janji-heroes-tonight-feat-johnning-ncs-release',
+      'https://soundcloud.com/nocopyrightsounds/cartoon-on-on-feat-daniel-levi-ncs-release',
+    ];
+
+    const resolved = await Promise.all(
+      discoverUrls.map(async (scUrl, idx) => {
+        try {
+          const res = await fetch(
+            `https://soundcloud.com/oembed?format=json&url=${encodeURIComponent(scUrl)}`
+          );
+          if (!res.ok) return null;
+          const data = await res.json();
+          return {
+            id: `sc-discover-${idx + 1}`,
+            title: data.title || 'SoundCloud Discover Track',
+            artist: data.author_name || 'SoundCloud',
+            album: 'SoundCloud Discover',
+            coverUrl:
+              data.thumbnail_url ||
+              'https://images.unsplash.com/photo-1614613535768-52799979ce3c?w=400&q=80',
+            duration: 210,
+            provider: 'engine_b' as const,
+            providerId: scUrl,
+            language: 'English',
+            genre: 'Electronic',
+            moods: ['Energetic'],
+            streamingAvailable: true,
+          } as Track;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    return resolved.filter((t): t is Track => t !== null);
+  }
 }

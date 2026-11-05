@@ -1,10 +1,11 @@
 import { apiFetch } from "../utils/apiClient";
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import { TrackCard } from '../components/TrackCard';
 import { TrackItem } from '../components/TrackItem';
 import { VERIFIED_CATALOG } from '../../server/musicCatalog';
+import { Track } from '../types';
 import { Compass, Sparkles, Sliders, RefreshCw, Radio, Flame, Zap } from 'lucide-react';
 
 export const DiscoverView: React.FC = () => {
@@ -14,6 +15,18 @@ export const DiscoverView: React.FC = () => {
   const [discoveryBias, setDiscoveryBias] = useState(userProfile?.discoveryBalance || 'balanced');
   const [smartRecommendations, setSmartRecommendations] = useState<any[]>([]);
   const [loadingSmart, setLoadingSmart] = useState(false);
+  const [soundCloudTracks, setSoundCloudTracks] = useState<Track[]>([]);
+
+  useEffect(() => {
+    apiFetch('/api/soundcloud/discover')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.tracks)) {
+          setSoundCloudTracks(data.tracks);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Retrospective spotlights
   const rahmanClassics = VERIFIED_CATALOG.filter((t) => t.artist.includes('A.R. Rahman'));
@@ -203,6 +216,32 @@ export const DiscoverView: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* SoundCloud Discover Section */}
+      {soundCloudTracks.length > 0 && (
+        <section className="space-y-4">
+          <div>
+            <div className="flex items-center space-x-2">
+              <Radio className="w-4 h-4 text-orange-400" />
+              <h2 className="text-xl font-bold text-white tracking-tight">SoundCloud Discover</h2>
+            </div>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Trending &amp; fresh releases from SoundCloud — play in mini-player, queue, or save to your library.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            {soundCloudTracks.map((track, idx) => (
+              <TrackItem
+                key={track.id}
+                track={track}
+                index={idx}
+                playlistContext={soundCloudTracks}
+              />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

@@ -223,14 +223,22 @@ export const SearchView: React.FC<SearchViewProps> = ({
           `/api/music/hybrid-search?q=${encodeURIComponent(cleanSearch)}&mode=${sourceMode}`
         );
 
-        // Client-side & Global YouTube Data API search promise
+        // Client-side & Global YouTube Data API + SoundCloud search promises
         const clientYtPromise = directClientYouTubeSearchList(cleanSearch, userLanguages[0] || 'Tamil');
         const globalYtPromise = globalSearch(cleanSearch, userLanguages[0] || 'Tamil');
+        const soundCloudPromise =
+          sourceMode !== 'engine_a'
+            ? apiFetch(`/api/soundcloud/search?q=${encodeURIComponent(cleanSearch)}`)
+                .then((r) => (r.ok ? r.json() : { tracks: [] }))
+                .then((d) => (Array.isArray(d.tracks) ? d.tracks : []))
+                .catch(() => [])
+            : Promise.resolve([]);
 
-        const [hybridRes, clientResults, globalResults] = await Promise.all([
+        const [hybridRes, clientResults, globalResults, scResults] = await Promise.all([
           hybridPromise.catch(() => null),
           clientYtPromise.catch(() => []),
           globalYtPromise.catch(() => []),
+          soundCloudPromise,
         ]);
 
         if (!abortCtrl.signal.aborted) {
@@ -245,6 +253,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
                   seen.add(r.id);
                   combined.push(r);
                 }
+              }
+            }
+          }
+
+          if (scResults && scResults.length > 0) {
+            for (const sc of scResults) {
+              if (!seen.has(sc.id)) {
+                seen.add(sc.id);
+                combined.push(sc);
               }
             }
           }
