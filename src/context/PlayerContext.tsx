@@ -70,6 +70,8 @@ interface PlayerContextType {
   pauseSleepTimer: () => void;
   resumeSleepTimer: () => void;
   isAutoplayLoading: boolean;
+  isAutoplayEnabled: boolean;
+  toggleAutoplay: () => void;
   analyzeAndPlayUserTaste: (moodPreference?: string) => Promise<void>;
   isAnalyzingTaste: boolean;
   smartShufflePlaylist: (tracks: Track[], startTrack?: Track) => void;
@@ -154,6 +156,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [videoContainerState, setVideoContainerState] = useState<'closed' | 'minimized' | 'theater' | 'fullscreen'>('minimized');
   const [isResolvingVideo, setIsResolvingVideo] = useState(false);
   const [isAutoplayLoading, setIsAutoplayLoading] = useState(false);
+  const [isAutoplayEnabled, setIsAutoplayEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('viora_autoplay_enabled');
+      return saved !== null ? saved === 'true' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleAutoplay = () => {
+    setIsAutoplayEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('viora_autoplay_enabled', String(next));
+      } catch {}
+      return next;
+    });
+  };
   const [isAnalyzingTaste, setIsAnalyzingTaste] = useState(false);
   const [activeMoodPattern, setActiveMoodPattern] = useState<string>('Acoustic Melody & Chill');
 
@@ -1083,8 +1103,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // End of queue with repeat off -> Autoplay related recommendations
-    autoFetchAndPlayNextRecommendation();
+    // End of queue with repeat off -> Autoplay related recommendations if autoplay is enabled
+    if (isAutoplayEnabled) {
+      autoFetchAndPlayNextRecommendation();
+    } else {
+      setIsPlaying(false);
+    }
   };
 
   // Smart Shuffle: Uses listener history (favorites, most played, play events) and current mood patterns
@@ -1903,6 +1927,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pauseSleepTimer,
         resumeSleepTimer,
         isAutoplayLoading,
+        isAutoplayEnabled,
+        toggleAutoplay,
         analyzeAndPlayUserTaste,
         isAnalyzingTaste,
         smartShufflePlaylist,

@@ -2,6 +2,8 @@
 // Enables offline app shell, lock screen media notifications, and background keepalive
 
 const CACHE_NAME = 'viora-music-v2';
+const AUDIO_CACHE_NAME = 'viora-audio-cache-v1';
+const METADATA_CACHE_NAME = 'viora-metadata-cache-v1';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -31,7 +33,9 @@ self.addEventListener('activate', (event) => {
       self.clients.claim(),
       caches.keys().then((keys) => {
         return Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+          keys
+            .filter((key) => key !== CACHE_NAME && key !== AUDIO_CACHE_NAME && key !== METADATA_CACHE_NAME)
+            .map((key) => caches.delete(key))
         );
       }),
     ])
@@ -48,14 +52,66 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Never cache audio streaming endpoints, video data, or external audio media
+  // 2. Track Metadata & Recommendations caching (Catalog, Collections, Recommendations)
   if (
-    url.pathname.startsWith('/api/stream') ||
-    url.hostname.includes('googlevideo.com') ||
-    url.hostname.includes('youtube.com') ||
+    url.pathname.startsWith('/api/music/collection') ||
+    url.pathname.startsWith('/api/music/next-recommendation') ||
+    url.pathname.startsWith('/api/radio/next') ||
+    url.pathname.startsWith('/api/soundcloud/discover')
+  ) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(METADATA_CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+          return new Response(JSON.stringify({ tracks: [], recommendations: [], offline: true }), {
+            headers: { 'Content-Type': 'application/json' },
+          });
+        })
+    );
+    return;
+  }
+
+  // 3. Audio Chunks caching for licensed audio and engine_b tracks (non-Range requests or direct audio chunks)
+  const isAudioUrl =
     url.pathname.endsWith('.mp3') ||
     url.pathname.endsWith('.m4a') ||
     url.pathname.endsWith('.ogg') ||
+    url.pathname.startsWith('/api/engine-b/download') ||
+    url.pathname.startsWith('/api/stream/audio');
+
+  if (isAudioUrl && !request.headers.get('range')) {
+    event.respondWith(
+      caches.open(AUDIO_CACHE_NAME).then(async (cache) => {
+        const cachedResponse = await cache.match(request);
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        try {
+          const networkResponse = await fetch(request);
+          if (networkResponse && networkResponse.status === 200) {
+            cache.put(request, networkResponse.clone());
+          }
+          return networkResponse;
+        } catch {
+          return cachedResponse || new Response('Offline audio unavailable', { status: 503 });
+        }
+      })
+    );
+    return;
+  }
+
+  // Skip YouTube iframe media, Range audio requests, or live video feeds
+  if (
+    url.hostname.includes('googlevideo.com') ||
+    url.hostname.includes('youtube.com') ||
     request.headers.get('range')
   ) {
     return;

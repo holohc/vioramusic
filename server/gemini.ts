@@ -1064,10 +1064,13 @@ Rules:
 
 export interface PersonalizedRecommendationRequest {
   favoriteTracks?: Array<{ title: string; artist: string; language?: string; genre?: string }>;
-  recentHistory?: Array<{ title: string; artist: string; language?: string }>;
+  recentHistory?: Array<{ title: string; artist: string; language?: string; completed?: boolean; playbackDuration?: number }>;
   mostReplayedTracks?: Array<{ title: string; artist: string; playCount?: number }>;
+  recentSearches?: Array<{ query: string }>;
+  skippedArtists?: string[];
   userLanguages?: string[];
   currentMood?: string;
+  refreshNonce?: number | string;
 }
 
 export async function getVioraPersonalizedRecommendations(
@@ -1080,62 +1083,52 @@ export async function getVioraPersonalizedRecommendations(
   const favoritesList = (params.favoriteTracks || []).map((t) => `${t.title} by ${t.artist} (${t.language || 'Music'})`);
   const recentList = (params.recentHistory || []).map((t) => `${t.title} by ${t.artist}`);
   const replayedList = (params.mostReplayedTracks || []).map((t) => `${t.title} by ${t.artist}`);
+  const searchList = (params.recentSearches || []).map((s) => s.query).filter(Boolean);
+  const skippedList = (params.skippedArtists || []).filter(Boolean);
 
-  // Catalog fallback generator prioritizing user languages and favorites with strict deduplication
-  const buildCatalogRecommendations = (): Array<Track & { recommendationReason: string }> => {
-    const langTracks = VERIFIED_CATALOG.filter((t) =>
-      languages.some((l) => t.language.toLowerCase() === l.toLowerCase())
-    );
-    const pool = langTracks.length >= 6 ? langTracks : VERIFIED_CATALOG;
-    const shuffled = [...pool].sort(() => 0.5 - Math.random());
-    const selected = shuffled.slice(0, 8);
+  // Dynamic seed based on refreshNonce to guarantee fresh distribution on every refresh
+  const seedTag = params.refreshNonce ? `Session Variation #${params.refreshNonce}` : `Time #${Date.now()}`;
 
-    const seen = new Set<string>();
-    const uniqueTracks: Track[] = [];
-    for (const t of selected) {
-      if (!seen.has(t.id)) {
-        seen.add(t.id);
-        uniqueTracks.push(t);
-      }
-    }
-
-    return uniqueTracks.map((t, idx) => ({
-      ...t,
-      recommendationReason: idx % 3 === 0
-        ? `Based on your love for ${t.language} acoustic rhythms`
-        : idx % 2 === 0
-        ? `High frequency match for your ${t.genre} listening pattern`
-        : `Trending masterpiece in ${t.language}`,
-    }));
-  };
-
+  // If quota is limited or no key, build fresh recommendations using YouTube search for verified top queries
   if (isQuotaLimited() || !getEffectiveApiKey()) {
-    return buildCatalogRecommendations();
+    // Return empty array so UI does not invent fake or static placeholder tracks
+    return [];
   }
 
-  const prompt = `Task: You are Viora AI Music Recommendation Engine. Analyze the user's music taste profile to suggest 6 diverse, high-quality real song recommendations.
+  const prompt = `Task: You are Viora AI Personalized Music Recommendation Engine ("Personal AI Music Companion").
+A user just clicked refresh / pull-to-refresh. You MUST provide a brand-new, freshly curated set of 8 REAL, authentic songs tailored to this specific user's evolving taste profile.
 
-User Music Profile:
-- Favorite Tracks: ${favoritesList.slice(0, 8).join(', ') || 'No favorites saved yet'}
-- Recently Played: ${recentList.slice(0, 6).join(' -> ') || 'Fresh session'}
-- Most Replayed / Heavy Rotation: ${replayedList.slice(0, 5).join(', ') || 'Varied listening'}
-- Preferred User Languages (Prioritize these!): ${languages.join(', ')}
-- Current Listening Mood: ${params.currentMood || 'Melodic & Engaging'}
+User Listening Behavior & Profile:
+- Favorite Tracks: ${favoritesList.slice(0, 8).join(', ') || 'Varied preferences'}
+- Recently Played Tracks: ${recentList.slice(0, 6).join(' -> ') || 'New session'}
+- Most Replayed Tracks (High affinity): ${replayedList.slice(0, 5).join(', ') || 'Balanced'}
+- Recent Searches: ${searchList.slice(0, 4).join(', ') || 'Direct exploration'}
+- Skipped / Less-Preferred Artists: ${skippedList.slice(0, 5).join(', ') || 'None'}
+- Preferred Languages: ${languages.join(', ')}
+- Current Mood: ${params.currentMood || 'Melodic & Engaging'}
+- Refresh Seed: ${seedTag}
 
-Rules:
-1. Recommend 6 real, acclaimed songs primarily in the user's preferred languages (${languages.join(', ')}).
-2. Diversity: Include a mix of iconic melodies, modern hits, and emotionally rich tracks.
-3. For each song, provide a personalized 'recommendationReason' explaining specifically why Viora picked this based on their favorites and listening habits.
-4. Return STRICT JSON array format only:
+Balanced Recommendation Distribution Strategy:
+1. 50% (4 songs): Core taste match (matching favorite styles, melodic patterns, and preferred languages).
+2. 25% (2 songs): New discoveries from favorite artists, composers, or closely aligned genres.
+3. 15% (1 song): Current genuine trending hit in user's preferred language.
+4. 10% (1 song): Unexpected delightful discovery to expand musical horizons.
+
+STRICT Rules:
+1. DO NOT recommend songs that the user recently played: [${recentList.slice(0, 8).join(', ')}].
+2. Avoid artists the user skipped: [${skippedList.slice(0, 5).join(', ')}].
+3. Every single song MUST be a REAL, famous official song available on YouTube Music. NO fake titles, NO hallucinated artists.
+4. For each song, provide an insightful, genuine 'recommendationReason' explaining why Viora picked this on this refresh.
+5. Return STRICT JSON array format only:
 [
   {
     "title": "Exact Song Title",
     "artist": "Artist or Composer",
-    "album": "Album or Film",
+    "album": "Album or Film Name",
     "year": "2023",
     "language": "Tamil",
     "genre": "Melody",
-    "recommendationReason": "Because you replay romantic melodies like Munbe Vaa"
+    "recommendationReason": "Because you love emotional melodies by Anirudh with acoustic violin layers"
   }
 ]`;
 
@@ -1145,7 +1138,7 @@ Rules:
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
-        temperature: 0.65,
+        temperature: 0.85, // Higher temperature ensures fresh variance on every refresh
       },
     });
 
@@ -1226,7 +1219,7 @@ Rules:
     }
   }
 
-  return buildCatalogRecommendations();
+  return [];
 }
 
 export interface WeeklyDiscoveryParams {

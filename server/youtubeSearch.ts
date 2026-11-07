@@ -203,3 +203,89 @@ export async function findTopEmbeddableYouTubeVideo(
   });
   return results[0] || null;
 }
+
+/**
+ * Fetches real trending music videos using YouTube Data API v3
+ * Uses chart=mostPopular and videoCategoryId=10 (Music) for genuine trending tracks
+ */
+export async function fetchTrendingMusicFromYouTube(options?: {
+  regionCode?: string;
+  maxResults?: number;
+  category?: 'trending' | 'india' | 'global' | 'new_releases';
+}): Promise<YouTubeVideoResult[]> {
+  const apiKey = getYouTubeApiKey();
+  if (!apiKey) return [];
+
+  const regionCode = options?.regionCode || (options?.category === 'global' ? 'US' : 'IN');
+  const maxResults = Math.min(Math.max(options?.maxResults || 12, 1), 25);
+  const cacheKey = `trending::${options?.category || 'trending'}::${regionCode}::${maxResults}`;
+
+  const cached = searchCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < 15 * 60 * 1000) {
+    return cached.data;
+  }
+
+  try {
+    const url = new URL('https://www.googleapis.com/youtube/v3/videos');
+    url.searchParams.set('part', 'snippet,contentDetails');
+    url.searchParams.set('chart', 'mostPopular');
+    url.searchParams.set('videoCategoryId', '10'); // Music category
+    url.searchParams.set('regionCode', regionCode);
+    url.searchParams.set('maxResults', String(maxResults));
+    url.searchParams.set('key', apiKey);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+    const res = await fetch(url.toString(), {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      const data = await res.json();
+      const items = data.items || [];
+      const results: YouTubeVideoResult[] = items.map((item: any) => {
+        const videoId = item.id;
+        const rawTitle = item.snippet?.title || 'Trending Song';
+        const channelTitle = item.snippet?.channelTitle || 'Official Music';
+        const { title, artist } = sanitizeSongTitle(rawTitle);
+        const thumbnailUrl =
+          item.snippet?.thumbnails?.high?.url ||
+          item.snippet?.thumbnails?.medium?.url ||
+          `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
+
+        return {
+          videoId,
+          title: title || rawTitle,
+          artist: artist !== 'Official Artist' ? artist : channelTitle,
+          channelTitle,
+          description: item.snippet?.description || '',
+          thumbnailUrl,
+          publishTime: item.snippet?.publishedAt,
+          embeddable: true,
+          youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        };
+      });
+
+      if (results.length > 0) {
+        searchCache.set(cacheKey, { data: results, timestamp: Date.now() });
+        return results;
+      }
+    }
+  } catch (err: any) {
+    console.warn('[YouTube Trending API] Chart fetch error:', err?.message || err);
+  }
+
+  // If chart query fails or quota is exhausted, fall back to legitimate verified search for popular music
+  const fallbackQueries: Record<string, string> = {
+    trending: 'Top Trending Songs India Official Music Video',
+    india: 'Popular Bollywood Tamil Telugu Punjabi Songs Official',
+    global: 'Billboard Global Top 50 Official Music Video',
+    new_releases: 'Latest Official Music Video Release 2024 2025',
+  };
+
+  const q = fallbackQueries[options?.category || 'trending'] || fallbackQueries.trending;
+  return searchYouTubeEmbeddableVideos(q, { maxResults });
+}

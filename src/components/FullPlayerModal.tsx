@@ -62,6 +62,8 @@ export const FullPlayerModal: React.FC = () => {
     smartShufflePlaylist,
     audioQuality,
     setAudioQuality,
+    isAutoplayEnabled,
+    toggleAutoplay,
   } = usePlayer();
 
   const { isFavorite, toggleFavorite } = useLibrary();
@@ -555,6 +557,26 @@ export const FullPlayerModal: React.FC = () => {
                 {repeatMode === 'one' ? '1' : 'ALL'}
               </span>
             )}
+          </button>
+
+          {/* AI Autoplay Toggle */}
+          <button
+            onClick={toggleAutoplay}
+            className={`relative p-2.5 rounded-xl transition-all flex items-center space-x-1.5 ${
+              isAutoplayEnabled
+                ? 'text-white bg-violet-600/30 border border-violet-400/40 shadow-sm'
+                : 'text-zinc-500 hover:text-white hover:bg-white/5'
+            }`}
+            title={
+              isAutoplayEnabled
+                ? 'AI Autoplay: ON (Continuous non-stop YouTube & Taste discovery) • Click to Turn Off'
+                : 'AI Autoplay: OFF • Click to Turn On'
+            }
+          >
+            <Sparkles className={`w-4 h-4 ${isAutoplayEnabled ? 'text-violet-300 animate-pulse' : 'text-zinc-500'}`} />
+            <span className="text-[10px] font-pixel font-bold">
+              {isAutoplayEnabled ? 'AUTOPLAY' : 'AUTO OFF'}
+            </span>
           </button>
         </div>
 

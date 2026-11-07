@@ -38,6 +38,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     recentlyPlayedTracks,
     mostPlayedTracks,
     mostPlayedLanguages,
+    recentSearches,
+    playEvents,
     generateWeeklyDiscoveryPlaylist,
     isGeneratingWeeklyDiscovery,
   } = useLibrary();
@@ -46,8 +48,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return playlists.find((p) => p.isVioraCurated || p.name.toLowerCase().includes('weekly discovery'));
   }, [playlists]);
 
+  const [trendingTracks, setTrendingTracks] = useState<Track[]>([]);
+  const [trendingCategory, setTrendingCategory] = useState<'trending' | 'india' | 'global' | 'new_releases'>('trending');
+  const [isLoadingTrending, setIsLoadingTrending] = useState(true);
+  const [trendingError, setTrendingError] = useState<string | null>(null);
   const [recommendedTracks, setRecommendedTracks] = useState<Array<Track & { recommendationReason?: string }>>([]);
   const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
+  const [refreshCounter, setRefreshCounter] = useState(1);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+
+  const fetchTrendingTracks = useCallback(async (cat: 'trending' | 'india' | 'global' | 'new_releases') => {
+    setIsLoadingTrending(true);
+    setTrendingError(null);
+    try {
+      const res = await apiFetch(`/api/music/trending?category=${cat}&maxResults=18`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.tracks) && data.tracks.length > 0) {
+          setTrendingTracks(data.tracks);
+          return;
+        }
+      }
+      setTrendingTracks([]);
+    } catch {
+      setTrendingTracks([]);
+      setTrendingError('No trending songs available right now.');
+    } finally {
+      setIsLoadingTrending(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchTrendingTracks(trendingCategory);
+  }, [fetchTrendingTracks, trendingCategory]);
 
   // Time-aware greeting
   const greeting = useMemo(() => {
@@ -127,8 +161,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return VERIFIED_CATALOG.filter((t) => t.provider === 'licensed_audio');
   }, []);
 
-  // Fetch dynamic Viora AI recommendations based on user favorites and history
-  const fetchPersonalizedRecommendations = useCallback(async () => {
+  // Fetch dynamic Viora AI recommendations based on user favorites, playEvents, and skips
+  const fetchPersonalizedRecommendations = useCallback(async (nonce?: number) => {
     setIsLoadingRecommendations(true);
     try {
       const savedLangs = localStorage.getItem('viora_user_languages');
@@ -142,6 +176,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
         }
       }
 
+      // Identify skipped artists from short duration play events
+      const skippedArtists = Array.from(
+        new Set(
+          playEvents
+            .filter((e) => (e.playbackDuration || 0) < 25 && !e.completed)
+            .map((e) => e.artist?.split(',')[0]?.trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 5);
+
       const res = await apiFetch('/api/viora/recommendations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -152,7 +196,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             language: f.language,
             genre: f.genre,
           })),
-          recentHistory: recentlyPlayedTracks.slice(0, 6).map((t) => ({
+          recentHistory: recentlyPlayedTracks.slice(0, 8).map((t) => ({
             title: t.title,
             artist: t.artist,
           })),
@@ -161,8 +205,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             artist: m.artist,
             playCount: m.count,
           })),
+          recentSearches: recentSearches.slice(0, 5).map((s) => ({
+            query: s.query,
+          })),
+          skippedArtists,
           userLanguages,
           currentMood: 'Melodic & Acoustic Discovery',
+          refreshNonce: nonce ?? refreshCounter,
         }),
       });
 
@@ -181,24 +230,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
           return;
         }
       }
+      setRecommendedTracks([]);
     } catch {
-      // Graceful fallback to verified catalog
+      setRecommendedTracks([]);
     } finally {
       setIsLoadingRecommendations(false);
     }
+  }, [favorites, recentlyPlayedTracks, mostPlayedTracks, recentSearches, playEvents, refreshCounter]);
 
-    // Default curated fallback
-    const fallback = VERIFIED_CATALOG.slice(0, 6).map((t, idx) => ({
-      ...t,
-      recommendationReason:
-        idx % 3 === 0
-          ? `Matches your affinity for ${t.language} acoustic rhythms`
-          : idx % 2 === 0
-          ? `Trending favorite with soaring vocals in ${t.language}`
-          : `High replay score tailored for your musical ear`,
-    }));
-    setRecommendedTracks(fallback);
-  }, [favorites, recentlyPlayedTracks, mostPlayedTracks]);
+  // Pull-to-refresh & manual refresh handler
+  const handleRefreshFeed = useCallback(async () => {
+    setIsPullRefreshing(true);
+    const nextNonce = Date.now();
+    setRefreshCounter((prev) => prev + 1);
+    try {
+      await Promise.all([
+        fetchPersonalizedRecommendations(nextNonce),
+        fetchTrendingTracks(trendingCategory),
+      ]);
+    } finally {
+      setIsPullRefreshing(false);
+      setPullDistance(0);
+    }
+  }, [fetchPersonalizedRecommendations, fetchTrendingTracks, trendingCategory]);
 
   useEffect(() => {
     fetchPersonalizedRecommendations();
@@ -214,23 +268,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div className="space-y-10 pb-20 max-w-7xl mx-auto">
       {/* Hero Welcome & Viora AI Prompt Box */}
-      <section className="relative overflow-hidden rounded-3xl bg-black/70 backdrop-blur-2xl border border-white/10 p-6 sm:p-10 shadow-2xl">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-white/[0.02] blur-3xl pointer-events-none"></div>
+      <section className="relative overflow-hidden rounded-3xl bg-black/80 backdrop-blur-2xl border border-white/10 p-6 sm:p-10 shadow-2xl pixel-dot-grid">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-white/[0.03] blur-3xl pointer-events-none"></div>
 
         <div className="relative z-10 max-w-2xl space-y-4">
-          <div className="flex items-center space-x-2 text-zinc-400 text-xs font-semibold uppercase tracking-wider">
-            <Sparkles className="w-4 h-4 text-white" />
-            <span>Viora Intelligence • Acoustic Flow AI</span>
+          <div className="inline-flex items-center space-x-2 text-zinc-300 text-xs font-semibold tracking-wider pixel-badge px-2.5 py-1 bg-white/10 text-white">
+            <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+            <span className="font-pixel">VIORA AI • TASTE FREQUENCY</span>
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
             {greeting},{' '}
-            <span className="text-white">
+            <span className="text-white font-pixel text-2xl sm:text-4xl text-violet-200">
               {user?.displayName || userProfile?.displayName || 'Listener'}
             </span>
           </h1>
 
-          <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
+          <p className="text-sm sm:text-base text-zinc-300 leading-relaxed font-sans">
             "Find your sound. Let Viora understand." Discover music by era, lyric fragments, composer, or mood with real-time intelligent music exploration.
           </p>
 
@@ -341,45 +395,179 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* RECOMMENDED FOR YOU (Viora AI Recommendation Engine) */}
+      {/* REAL TRENDING MUSIC SECTION (Live YouTube Music Data) */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-white" />
-              <h2 className="text-xl font-bold text-white tracking-tight">Recommended for You</h2>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white border border-white/20 font-mono">
-                Curated by Viora AI
+              <Flame className="w-5 h-5 text-amber-400" />
+              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                Real Trending Music
+              </h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-pixel">
+                LIVE CHARTS
               </span>
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Analyzed from your listening history, repeat habits, and favorite song patterns.
+              Genuine real-time popular music directly from verified YouTube Music trends.
             </p>
           </div>
 
-          <button
-            onClick={() => fetchPersonalizedRecommendations()}
-            disabled={isLoadingRecommendations}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-zinc-300 hover:text-white transition-all disabled:opacity-50"
-            title="Refresh recommendations"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoadingRecommendations ? 'animate-spin text-white' : ''}`} />
-            <span>{isLoadingRecommendations ? 'Curating...' : 'Refresh'}</span>
-          </button>
+          <div className="flex items-center space-x-2 self-start sm:self-center">
+            <button
+              onClick={() => fetchTrendingTracks(trendingCategory)}
+              disabled={isLoadingTrending}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-zinc-300 hover:text-white transition-all disabled:opacity-50"
+              title="Refresh trending songs"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${isLoadingTrending ? 'animate-spin text-white' : ''}`} />
+              <span>{isLoadingTrending ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
-          {recommendedTracks.slice(0, 6).map((track, i) => (
-            <div key={`rec-${track.id}-${i}`} className="flex flex-col">
-              <TrackCard track={track} playlistContext={recommendedTracks} />
-              {track.recommendationReason && (
-                <p className="text-[10px] text-violet-300/80 mt-1 line-clamp-1 italic px-0.5">
-                  ✦ {track.recommendationReason}
-                </p>
-              )}
-            </div>
-          ))}
+        {/* Category Tabs: Trending Now, Popular in India, Global Hits, New Releases */}
+        <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none">
+          {[
+            { id: 'trending', label: 'Trending Now' },
+            { id: 'india', label: 'Popular in India' },
+            { id: 'global', label: 'Global Hits' },
+            { id: 'new_releases', label: 'New Releases' },
+          ].map((cat) => {
+            const isActive = trendingCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => setTrendingCategory(cat.id as any)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                  isActive
+                    ? 'bg-white text-black shadow-md'
+                    : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-zinc-200 border border-white/5'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
         </div>
+
+        {/* Real Trending Songs List / Clean Empty State */}
+        {isLoadingTrending ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={`loading-${i}`} className="animate-pulse flex flex-col p-3 rounded-2xl bg-[#0a0a0c]/60 border border-white/5 space-y-3">
+                <div className="aspect-square w-full rounded-xl bg-white/5"></div>
+                <div className="h-3 w-3/4 rounded bg-white/10"></div>
+                <div className="h-2.5 w-1/2 rounded bg-white/5"></div>
+              </div>
+            ))}
+          </div>
+        ) : trendingTracks.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+            {trendingTracks.slice(0, 12).map((track, i) => (
+              <TrackCard key={`trend-${track.id}-${i}`} track={track} playlistContext={trendingTracks} />
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-white/10 bg-black/40 p-8 text-center space-y-3">
+            <p className="text-sm font-semibold text-zinc-300">
+              {trendingError || 'No trending songs available right now.'}
+            </p>
+            <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+              Please check your network or tap retry to query live music charts.
+            </p>
+            <button
+              onClick={() => fetchTrendingTracks(trendingCategory)}
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-zinc-200 transition-colors active:scale-95 shadow-md"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* RECOMMENDED FOR YOU (Personalized Smart Music Feed) */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center space-x-2">
+              <Sparkles className="w-5 h-5 text-violet-400" />
+              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                Recommended for You
+              </h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-pixel">
+                SMART TASTE FEED
+              </span>
+            </div>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Personalized on every refresh using your listening behavior, completed plays, and favorite artists.
+            </p>
+          </div>
+
+          <div className="flex items-center space-x-2 self-start sm:self-center">
+            <button
+              onClick={() => handleRefreshFeed()}
+              disabled={isLoadingRecommendations}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-violet-600/20 hover:bg-violet-600/30 border border-violet-400/30 text-xs text-violet-200 hover:text-white transition-all active:scale-95 disabled:opacity-50"
+              title="Refresh smart feed with fresh recommendations"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${isLoadingRecommendations ? 'animate-spin text-violet-300' : ''}`} />
+              <span>{isLoadingRecommendations ? 'Learning & Curating...' : 'Refresh Feed'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Pull To Refresh subtle indicator */}
+        {pullDistance > 0 && (
+          <div
+            className="flex items-center justify-center space-x-2 py-2 text-xs text-violet-300 transition-all"
+            style={{ opacity: Math.min(pullDistance / 60, 1) }}
+          >
+            <RotateCw className={`w-4 h-4 ${pullDistance > 50 ? 'animate-spin' : ''}`} />
+            <span>{pullDistance > 50 ? 'Release to refresh your feed' : 'Pull down to refresh'}</span>
+          </div>
+        )}
+
+        {isLoadingRecommendations && recommendedTracks.length === 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={`rec-load-${i}`} className="animate-pulse flex flex-col p-3 rounded-2xl bg-[#0a0a0c]/60 border border-white/5 space-y-3">
+                <div className="aspect-square w-full rounded-xl bg-violet-500/10"></div>
+                <div className="h-3 w-3/4 rounded bg-white/10"></div>
+                <div className="h-2.5 w-1/2 rounded bg-white/5"></div>
+              </div>
+            ))}
+          </div>
+        ) : recommendedTracks.length > 0 ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-4">
+            {recommendedTracks.slice(0, 8).map((track, i) => (
+              <div key={`rec-${track.id}-${i}`} className="flex flex-col">
+                <TrackCard track={track} playlistContext={recommendedTracks} />
+                {track.recommendationReason && (
+                  <p className="text-[10px] text-violet-300/80 mt-1 line-clamp-1 italic px-0.5">
+                    ✦ {track.recommendationReason}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-6 text-center space-y-2">
+            <Sparkles className="w-8 h-8 text-zinc-600 mx-auto" />
+            <p className="text-sm font-semibold text-zinc-300">Listening to songs trains your smart feed</p>
+            <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+              Play any trending track or search for your favorite songs to begin training your personal AI companion.
+            </p>
+            <button
+              onClick={() => handleRefreshFeed()}
+              className="mt-2 inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-white transition-all active:scale-95"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Refresh Now</span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* USER'S FAVORITE SONGS (Prominently displayed on Dashboard) */}
@@ -482,58 +670,37 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* Mode B: Authorized Background Audio Showcase */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="flex items-center space-x-2">
-              <Radio className="w-4 h-4 text-cyan-400" />
-              <h2 className="text-xl font-bold text-white tracking-tight">
-                Authorized Background Audio • Lock-Screen Support
+      {/* Dynamic Regional Trending Collection */}
+      {trendingTracks.length > 6 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
+                <span>Top Regional & Chart Hits</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-mono">
+                  Trending Now
+                </span>
               </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Authentic popular chart-topping songs verified for instant playback.
+              </p>
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              High-fidelity licensed audio tracks permitting continuous background playback and browser MediaSession controls.
-            </p>
+            <button
+              onClick={() => onNavigate('discover')}
+              className="flex items-center space-x-1 text-xs text-zinc-400 hover:text-white transition-colors"
+            >
+              <span>Explore More</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
-        </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-          {licensedTracks.map((track, i) => (
-            <TrackCard key={`licensed-${track.id}-${i}`} track={track} playlistContext={licensedTracks} />
-          ))}
-        </div>
-      </section>
-
-      {/* Made for You / Preferred Language Collection */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
-              <span>{activePrimaryLanguage} Essentials & Top Hits</span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-950/80 text-violet-300 border border-violet-500/30 font-mono">
-                Top Played Taste
-              </span>
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Handpicked melodies and hits tailored to your most-played music language.
-            </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {trendingTracks.slice(6, 12).map((track, i) => (
+              <TrackItem key={`preferred-${track.id}-${i}`} track={track} index={i} playlistContext={trendingTracks} />
+            ))}
           </div>
-          <button
-            onClick={() => onNavigate('discover')}
-            className="flex items-center space-x-1 text-xs text-zinc-400 hover:text-white transition-colors"
-          >
-            <span>Explore More</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {preferredTracks.map((track, i) => (
-            <TrackItem key={`preferred-${track.id}-${i}`} track={track} index={i} playlistContext={preferredTracks} />
-          ))}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Mood Quick Stations */}
       <section className="space-y-4">

@@ -39,6 +39,8 @@ export const PlayerBar: React.FC = () => {
     sleepTimer,
     isBuffering,
     isAutoplayLoading,
+    isAutoplayEnabled,
+    toggleAutoplay,
     togglePlayPause,
     seekTo,
     setVolumeLevel,
@@ -263,6 +265,24 @@ export const PlayerBar: React.FC = () => {
               {repeatMode !== 'off' && (
                 <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white ring-2 ring-black" />
               )}
+            </button>
+
+            {/* AI Autoplay Engine Toggle */}
+            <button
+              onClick={toggleAutoplay}
+              className={`hidden sm:flex relative p-2 rounded-xl transition-all items-center space-x-1 ${
+                isAutoplayEnabled
+                  ? 'text-white bg-violet-600/30 border border-violet-400/40 shadow-sm'
+                  : 'text-zinc-500 hover:text-white hover:bg-white/5'
+              }`}
+              title={
+                isAutoplayEnabled
+                  ? 'AI Autoplay: ON (Continuous non-stop YouTube & Taste discovery) • Click to Turn Off'
+                  : 'AI Autoplay: OFF • Click to Turn On'
+              }
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${isAutoplayEnabled ? 'text-violet-300 animate-pulse' : 'text-zinc-500'}`} />
+              <span className="text-[10px] font-pixel font-bold">AUTO</span>
             </button>
           </div>
 

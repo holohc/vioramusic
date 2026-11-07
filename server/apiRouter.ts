@@ -9,7 +9,7 @@ import {
   isGeminiConfigured,
 } from './gemini';
 import { searchTracksInCatalog, VERIFIED_CATALOG, Track } from './musicCatalog';
-import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo, getYouTubeApiKey } from './youtubeSearch';
+import { searchYouTubeEmbeddableVideos, findTopEmbeddableYouTubeVideo, fetchTrendingMusicFromYouTube, getYouTubeApiKey } from './youtubeSearch';
 import { GoogleGenAI } from '@google/genai';
 import { parseQueryIntentWithGemini } from './engineB/geminiNlu';
 import { massTamilanConnector } from './engineB/connector';
@@ -36,24 +36,31 @@ apiRouter.use((req, res, next) => {
 // Viora AI Personalized "Recommended for You" Endpoint
 apiRouter.post('/viora/recommendations', async (req: Request, res: Response) => {
   try {
-    const { favoriteTracks, recentHistory, mostReplayedTracks, userLanguages, currentMood } = req.body;
-    res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
+    const {
+      favoriteTracks,
+      recentHistory,
+      mostReplayedTracks,
+      recentSearches,
+      skippedArtists,
+      userLanguages,
+      currentMood,
+      refreshNonce,
+    } = req.body;
+    res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
     const recommendations = await getVioraPersonalizedRecommendations({
       favoriteTracks,
       recentHistory,
       mostReplayedTracks,
+      recentSearches,
+      skippedArtists,
       userLanguages,
       currentMood,
+      refreshNonce,
     });
     res.json({ recommendations });
-  } catch {
-    console.info('[Viora AI] Serving recommendations fallback.');
-    res.json({
-      recommendations: VERIFIED_CATALOG.slice(0, 6).map((t) => ({
-        ...t,
-        recommendationReason: `Curated classic from your preferred ${t.language} collection`,
-      })),
-    });
+  } catch (err: any) {
+    console.info('[Viora AI] Recommendations error:', err?.message || err);
+    res.json({ recommendations: [] });
   }
 });
 
@@ -224,6 +231,48 @@ apiRouter.get('/youtube/search', async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('YouTube search route error:', error);
     res.status(500).json({ error: 'Failed to search YouTube' });
+  }
+});
+
+// Dynamic Real Trending Music API (India, Global, Trending Now, New Releases)
+apiRouter.get('/music/trending', async (req: Request, res: Response) => {
+  try {
+    const category = (req.query.category || 'trending') as 'trending' | 'india' | 'global' | 'new_releases';
+    const regionCode = (req.query.regionCode as string) || (category === 'global' ? 'US' : 'IN');
+    const maxResults = parseInt((req.query.maxResults as string) || '15', 10);
+
+    const videos = await fetchTrendingMusicFromYouTube({
+      category,
+      regionCode,
+      maxResults,
+    });
+
+    const tracks: Track[] = videos.map((v) => ({
+      id: `yt-${v.videoId}`,
+      title: v.title,
+      artist: v.artist,
+      album: category === 'india' ? 'Popular in India' : category === 'global' ? 'Global Hits' : 'Trending Now',
+      coverUrl: v.thumbnailUrl,
+      duration: 240,
+      provider: 'youtube',
+      providerId: v.videoId,
+      language: category === 'global' ? 'English' : 'India',
+      genre: 'Trending',
+      moods: ['Trending', 'Hot'],
+      streamingAvailable: true,
+      downloadAvailable: false,
+      attribution: v.channelTitle,
+    }));
+
+    res.json({
+      category,
+      regionCode,
+      total: tracks.length,
+      tracks,
+    });
+  } catch (error: any) {
+    console.error('Trending music route error:', error);
+    res.status(500).json({ error: 'Failed to fetch trending music', tracks: [] });
   }
 });
 

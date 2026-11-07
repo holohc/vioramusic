@@ -28,14 +28,14 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
   return (
     <div
       onClick={handlePlay}
-      className={`group relative flex flex-col p-3 rounded-2xl transition-all duration-200 cursor-pointer border gpu-accelerated fast-list-item ${
+      className={`group relative flex flex-col p-3 rounded-2xl cursor-pointer border gpu-accelerated fast-list-item pixel-card ${
         isCurrent
-          ? 'bg-white/10 border-white/30 shadow-xl'
-          : 'bg-[#0a0a0c]/80 hover:bg-white/[0.06] border-white/10 hover:border-white/25 hover:shadow-xl'
+          ? 'bg-white/10 border-white/40 shadow-xl ring-1 ring-white/30'
+          : 'hover:border-white/30'
       }`}
     >
       {/* Artwork container */}
-      <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 mb-3 shadow-md">
+      <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-zinc-900 mb-3 shadow-md border border-white/5">
         <img
           src={track.coverUrl}
           alt={track.title}
@@ -44,7 +44,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, playlistContext }) 
         />
 
         {/* Floating provider tag */}
-        <div className="absolute top-2 left-2 z-10 flex items-center space-x-1 px-2 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-[9px] font-pixel text-white border border-white/10">
+        <div className="absolute top-2 left-2 z-10 flex items-center space-x-1 px-2 py-0.5 pixel-badge bg-black/85 backdrop-blur-md text-[9px] text-white">
           {track.provider === 'engine_b' ? (
             <>
               <Zap className="w-2.5 h-2.5 text-emerald-400 fill-emerald-400" />
